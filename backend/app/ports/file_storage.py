@@ -1,0 +1,9 @@
+from typing import Protocol
+
+
+class FileStorage(Protocol):
+    """Private storage. Paths follow domain.models.document_path."""
+
+    async def put(self, path: str, data: bytes, content_type: str) -> None: ...
+    async def get(self, path: str) -> bytes: ...
+    async def delete(self, path: str) -> None: ...

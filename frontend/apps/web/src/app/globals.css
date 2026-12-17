@@ -1,0 +1,66 @@
+@import "tailwindcss";
+@import "@inhouse/ui-tokens/theme.css";
+
+body {
+  background: var(--color-background);
+  color: var(--color-on-background);
+  font-family: var(--font-body);
+  min-height: 100vh;
+}
+
+::selection {
+  background: var(--color-primary-fixed);
+  color: var(--color-on-primary-fixed);
+}
+
+.icon {
+  font-family: "Material Symbols Outlined Variable";
+  font-weight: normal;
+  font-style: normal;
+  line-height: 1;
+  display: inline-block;
+  vertical-align: middle;
+  font-feature-settings: "liga";
+  -webkit-font-feature-settings: "liga";
+  font-variation-settings:
+    "FILL" 0,
+    "wght" 400,
+    "GRAD" 0,
+    "opsz" 24;
+}
+
+/* Header height: 56px bar plus a 44px tab row on small screens (matches layout.tsx). */
+:root {
+  --app-header-h: 100px;
+  /* Side margin grows with the viewport: 16px on phones up to 48px on wide screens. */
+  --page-px: clamp(1rem, 2.5vw, 3rem);
+  /* Tenant banner row; the layout sets it to 2.5rem while a banner is shown. */
+  --banner-h: 0px;
+}
+@media (min-width: 40rem) {
+  :root {
+    --app-header-h: 56px;
+  }
+}
+
+/* Usage: put `h-app-fill` on a page's root element to fill the viewport below the header.
+   Pages containing it also drop the main max-width and padding (full width, no page scroll). */
+@utility h-app-fill {
+  height: calc(100dvh - var(--app-header-h) - var(--banner-h));
+}
+.app-main:has(.h-app-fill) {
+  /* Full width with the same fluid side margin as the header, no vertical padding. */
+  padding-block: 0;
+}
+.app-main {
+  padding-inline: var(--page-px);
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+header :where(a, button):focus-visible {
+  outline-color: var(--color-on-primary);
+  outline-offset: -2px;
+}

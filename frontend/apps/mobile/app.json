@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "inhouse",
+    "slug": "inhouse",
+    "version": "0.1.0",
+    "scheme": "inhouse",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#fcf9f8",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "app.inhouse.mobile" },
+    "android": { "package": "app.inhouse.mobile" },
+    "plugins": ["expo-secure-store", "expo-font"]
+  }
+}

@@ -1,0 +1,139 @@
+# One machine. Pick the model runtime with a profile (details: docs/deployment.md):
+#   GPU: docker compose -f docker-compose.prod.yml --env-file .env --profile gpu up -d   (vLLM, fast)
+#   CPU: docker compose -f docker-compose.prod.yml --env-file .env --profile cpu up -d   (Ollama, slow)
+# First time only, with internet: run the `bootstrap` profile to download the model weights into the volumes.
+# Only caddy publishes ports. Models and every Qdrant live on the internal network, which has no internet.
+name: inhouse  # fixes the network name `inhouse_internal`, which per-tenant Qdrant servers join
+x-backend: &backend
+  build: ./backend
+  env_file: .env
+  restart: unless-stopped
+  networks: [internal, public]  # public = outbound internet only (Supabase, providers)
+  environment: &backend-env
+    ENVIRONMENT: production
+    LOG_FORMAT: json
+    QDRANT_URL: http://qdrant:6333
+    QDRANT_API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY}
+    PLATFORM_GPU_BASE_URL: http://vllm-chat:8000/v1
+    PLATFORM_GPU_API_KEY: ${VLLM_API_KEY:?set VLLM_API_KEY}
+    EMBEDDING_BASE_URL: http://vllm-embed:8000/v1
+    EGRESS_PROXY_URL: http://egress:3128
+    OLLAMA_BASE_URL: http://ollama:11434  # cpu profile
+    INTERNAL_DATA_DOMAIN: tenant.internal  # per-tenant Qdrant aliases
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    networks: [internal, public]
+    depends_on: [web]
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://api:8000
+    networks: [internal]
+    depends_on: [api]
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      RUN_WORKER: "false"
+    depends_on: [qdrant]
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.cli", "run-worker"]
+    healthcheck: {disable: true}
+    environment:
+      <<: *backend-env
+      RUN_WORKER: "true"
+    depends_on: [qdrant]
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY}
+    volumes: [qdrant_data:/qdrant/storage]
+    networks: [internal]  # no published port
+
+  vllm-chat:
+    image: vllm/vllm-openai:latest  # pin a tested tag before going live
+    profiles: [gpu]
+    restart: unless-stopped
+    command: ["--model", "${PLATFORM_GPU_MODEL:?set PLATFORM_GPU_MODEL}", "--api-key", "${VLLM_API_KEY}", "--gpu-memory-utilization", "0.55"]
+    environment: {HF_HUB_OFFLINE: "1"}  # weights come from the volume; this container has no internet anyway
+    volumes: [hf_cache:/root/.cache/huggingface]
+    ipc: host
+    networks: [internal]
+    deploy: &gpu
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+  vllm-embed:
+    image: vllm/vllm-openai:latest
+    profiles: [gpu]
+    restart: unless-stopped
+    command: ["--model", "${EMBEDDING_MODEL:?set EMBEDDING_MODEL}", "--task", "embed", "--api-key", "${VLLM_API_KEY}", "--gpu-memory-utilization", "0.25"]
+    environment: {HF_HUB_OFFLINE: "1"}
+    volumes: [hf_cache:/root/.cache/huggingface]
+    ipc: host
+    networks: [internal]
+    deploy: *gpu
+
+  # CPU runtime: Ollama on the internal network (no internet). Slow: use a small chat model.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [cpu]
+    restart: unless-stopped
+    volumes: [ollama_data:/root/.ollama]
+    networks: [internal]
+
+  # One-shot downloads, with internet, into the volumes. Run once and after a model change.
+  model-fetch:
+    image: python:3.12-slim
+    profiles: [bootstrap]
+    restart: "no"
+    environment: {HF_TOKEN: "${HF_TOKEN:-}", PLATFORM_GPU_MODEL: "${PLATFORM_GPU_MODEL:-}", EMBEDDING_MODEL: "${EMBEDDING_MODEL:-}"}
+    command: ["sh", "-c", "pip install -q huggingface_hub && python -c \"import os; from huggingface_hub import snapshot_download as d; [d(m) for m in (os.environ['PLATFORM_GPU_MODEL'], os.environ['EMBEDDING_MODEL']) if m]\""]
+    volumes: [hf_cache:/root/.cache/huggingface]
+    networks: [public]
+
+  ollama-fetch:
+    image: ollama/ollama:latest
+    profiles: [bootstrap]
+    restart: "no"
+    entrypoint: ["sh", "-c", "ollama serve & sleep 5; ollama pull $${PLATFORM_LOCAL_MODEL:?} && ollama pull $${EMBEDDING_MODEL:?}"]
+    environment: {PLATFORM_LOCAL_MODEL: "${PLATFORM_LOCAL_MODEL:-}", EMBEDDING_MODEL: "${EMBEDDING_MODEL:-}"}
+    volumes: [ollama_data:/root/.ollama]
+    networks: [public]
+
+  # Outbound proxy for tenant-supplied endpoints: blocks private ranges, https only.
+  egress:
+    image: ubuntu/squid:latest
+    restart: unless-stopped
+    volumes: [./deploy/squid.conf:/etc/squid/squid.conf:ro]
+    networks: [internal, public]
+
+networks:
+  internal:
+    internal: true  # no internet: qdrant, vllm and web live only here
+  public: {}
+
+volumes:
+  qdrant_data:
+  caddy_data:
+  hf_cache:
+  ollama_data:

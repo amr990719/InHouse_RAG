@@ -1,0 +1,82 @@
+[project]
+name = "inhouse-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "httpx>=0.27",
+    "langchain-core>=0.3",
+    "supabase>=2.33.0",
+    "qdrant-client>=1.20.0",
+    "psycopg[binary]>=3.3.6",
+    "cryptography>=50.0.2",
+    "langchain-openai>=1.7.3",
+    "langchain-anthropic>=1.7.7",
+    "langchain-google-genai>=4.4.2",
+    "langchain-mistralai>=1.1.6",
+    "langchain-ollama>=1.1.0",
+    "langgraph>=1.2.19",
+    "pypdf>=6.21.4",
+    "python-multipart>=0.0.33",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "import-linter>=2.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = ["integration: needs real Supabase dev project and Qdrant"]
+addopts = "-m 'not integration' -W ignore::UserWarning"
+
+
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Only adapters import vendor SDKs"
+type = "forbidden"
+source_modules = [
+    "app.api", "app.core", "app.domain", "app.ports", "app.agents", "app.guardrails",
+    "app.rag", "app.workflows", "app.services", "app.workers", "app.container",
+]
+forbidden_modules = [
+    "supabase", "qdrant_client", "psycopg", "langchain_openai", "langchain_anthropic",
+    "langchain_google_genai", "langchain_mistralai", "langchain_ollama",
+]
+allow_indirect_imports = true  # app.container may reach adapters; it may not import SDKs itself
+
+[[tool.importlinter.contracts]]
+name = "Business code depends on ports, never on adapters"
+type = "forbidden"
+source_modules = [
+    "app.api", "app.core", "app.domain", "app.ports", "app.agents", "app.guardrails",
+    "app.rag", "app.workflows", "app.services", "app.workers",
+]
+forbidden_modules = ["app.adapters"]
+allow_indirect_imports = true

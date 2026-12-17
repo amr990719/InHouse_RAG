@@ -1,0 +1,7 @@
+{
+  "schemaFile": "./openapi.json",
+  "apiFile": "./src/emptyApi.ts",
+  "apiImport": "emptyApi",
+  "outputFile": "./src/generated.ts",
+  "hooks": true
+}
