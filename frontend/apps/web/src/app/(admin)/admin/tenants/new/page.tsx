@@ -81,8 +81,8 @@ export default function NewTenantPage() {
           <input type="checkbox" name="activate" /> Activate now (manual billing)
         </label>
         <p className="text-sm text-on-surface-variant">
-          The admin and the users count against the seats. Each one receives an invite email to set a password and sign in. Without
-          activation the company starts on a 14 day trial.
+          The admin and the users count against the seats. Each one receives an invite email to set
+          a password and sign in. Without activation the company starts on a 14 day trial.
         </p>
         {error && <Notice tone="error">{error}</Notice>}
         <Button type="submit" icon="add" loading={isLoading}>
