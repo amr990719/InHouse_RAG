@@ -21,6 +21,8 @@ dependencies = [
     "langgraph>=1.2.19",
     "pypdf>=6.21.4",
     "python-multipart>=0.0.33",
+    "langchain-aws>=1.0",
+    "botocore[crt]>=1.45.3",
 ]
 
 [dependency-groups]
@@ -47,6 +49,10 @@ python_version = "3.12"
 strict = true
 packages = ["app"]
 
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]  # ship no type stubs
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
@@ -67,7 +73,8 @@ source_modules = [
 ]
 forbidden_modules = [
     "supabase", "qdrant_client", "psycopg", "langchain_openai", "langchain_anthropic",
-    "langchain_google_genai", "langchain_mistralai", "langchain_ollama",
+    "langchain_google_genai", "langchain_mistralai", "langchain_ollama", "langchain_aws",
+    "boto3", "botocore",
 ]
 allow_indirect_imports = true  # app.container may reach adapters; it may not import SDKs itself
 

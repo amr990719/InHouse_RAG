@@ -55,6 +55,10 @@ body {
 .app-main {
   padding-inline: var(--page-px);
 }
+/* `app-bleed` next to `h-app-fill` also drops the side margin (edge-to-edge pages such as chat). */
+.app-main:has(.app-bleed) {
+  padding-inline: 0;
+}
 
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--color-primary);

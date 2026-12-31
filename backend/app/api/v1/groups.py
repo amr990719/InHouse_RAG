@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field
 from app.api.deps import current_user, get_container
 from app.container import Container
 from app.domain.billing import Limit
-from app.domain.models import AuthenticatedUser, Group, Level
-from app.services.access import NotFound
+from app.domain.models import AuthenticatedUser, Group, Level, OrgKind, Role, Visibility
+from app.services.access import Forbidden, NotFound
 from app.services.group_embeddings import GroupEmbeddingError
 
 router = APIRouter(prefix="/groups", tags=["groups"])
@@ -21,6 +21,7 @@ class GroupOut(BaseModel):
     name: str
     description: str
     my_access: Literal["read", "write"]  # what the caller may do in this folder
+    visibility: Visibility  # company: all members; restricted: granted; private: the caller only
     created_at: datetime
 
     @classmethod
@@ -31,6 +32,7 @@ class GroupOut(BaseModel):
             name=g.name,
             description=g.description,
             my_access=level.name.lower(),  # type: ignore[arg-type]
+            visibility=g.visibility,
             created_at=g.created_at,
         )
 
@@ -41,6 +43,9 @@ class GroupCreate(BaseModel):
     org_id: UUID | None = None  # default: the caller's workspace
     # models this group is indexed and searched with; null = the company default
     embedding_models: list[str] | None = Field(default=None, max_length=5)
+    # Admins of a company: "restricted" (the default: nobody until access is given) or "company".
+    # Members: always "private".
+    visibility: Visibility | None = None
 
 
 class GroupUpdate(BaseModel):
@@ -52,7 +57,7 @@ class GroupUpdate(BaseModel):
 async def list_groups(
     user: AuthenticatedUser = Depends(current_user), c: Container = Depends(get_container)
 ) -> list[GroupOut]:
-    """Every folder of the caller's workspaces (all members read all folders)."""
+    """Every folder the caller may read."""
     return [GroupOut.of(g, lvl) for g, lvl in await c.access.visible_groups(user.id)]
 
 
@@ -62,12 +67,32 @@ async def create_group(
     user: AuthenticatedUser = Depends(current_user),
     c: Container = Depends(get_container),
 ) -> GroupOut:
-    org_id = body.org_id or await c.access.workspace_id(user.id)
-    await c.access.org_role(user.id, org_id, admin=True)
+    """Admins create department folders; a member of a company creates folders only they can see."""
+    org_id = await c.access.workspace_id(user.id)
+    if body.org_id not in (None, org_id):  # e.g. the hidden personal workspace of a member
+        raise NotFound
+    role = await c.access.org_role(user.id, org_id)
+    org = await c.orgs.get(org_id)
+    models, private_to = body.embedding_models, None
+    if role == Role.MEMBER:
+        if body.visibility not in (None, Visibility.PRIVATE) or models:
+            raise Forbidden
+        visibility, private_to = Visibility.PRIVATE, user.id
+    elif org is None or org.kind != OrgKind.COMPANY:  # a workspace of one: nothing to restrict
+        visibility = Visibility.COMPANY
+    else:
+        visibility = body.visibility or Visibility.RESTRICTED
+        if visibility == Visibility.PRIVATE:
+            raise HTTPException(422, "Only members have private folders.")
     await c.billing.plans.check(org_id, Limit.PROJECTS)
     try:
         group = await c.group_embeddings.create_group(
-            org_id, body.name.strip(), body.description, body.embedding_models
+            org_id,
+            body.name.strip(),
+            body.description,
+            models,
+            visibility=visibility,
+            private_to=private_to,
         )
     except GroupEmbeddingError as e:
         raise HTTPException(e.status, e.message) from None

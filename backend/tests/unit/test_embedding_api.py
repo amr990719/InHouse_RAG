@@ -42,8 +42,9 @@ def test_specs_and_parse() -> None:
     from app.domain.models import parse_tenant_collection, tenant_collection
 
     s = Settings(
+        _env_file=None,  # the code defaults, not the developer's .env
         embedding_catalog='[{"provider":"fake","model":"a:b","dimensions":4},'
-        '{"provider":"ollama","model":"qwen3-embedding:8b","dimensions":4096}]'
+        '{"provider":"ollama","model":"qwen3-embedding:8b","dimensions":4096}]',
     )
     assert [x.key for x in s.embedding_specs()] == ["qwen3_embedding_8b__4096", "a_b__4"]
     t = uuid4()

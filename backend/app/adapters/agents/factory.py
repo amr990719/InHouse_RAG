@@ -2,7 +2,13 @@ from functools import partial
 
 from app.adapters.agents.provider import LangChainAgent
 from app.agents.errors import AgentValidationError
-from app.domain.models import BYOK_PROVIDERS, AgentConfig, AgentKind
+from app.domain.models import (
+    BYOK_PROVIDERS,
+    KEYLESS_PROVIDERS,
+    MANAGED_PROVIDERS,
+    AgentConfig,
+    AgentKind,
+)
 from app.ports.agents import AgentProvider, ProviderFactory
 
 
@@ -20,9 +26,11 @@ def build_provider(
             if config.provider == "ollama":
                 base_url = base_url or ollama_base_url
         case AgentKind.MANAGED | AgentKind.BYOK:
-            if config.provider not in BYOK_PROVIDERS:
+            # Users bring keys only for BYOK providers; Bedrock is a platform (managed) option.
+            allowed = MANAGED_PROVIDERS if config.kind == AgentKind.MANAGED else BYOK_PROVIDERS
+            if config.provider not in allowed:
                 raise AgentValidationError(f"Unsupported provider: {config.provider}")
-            if not api_key:
+            if not api_key and config.provider not in KEYLESS_PROVIDERS:
                 raise AgentValidationError("An API key is required.")
         case AgentKind.PLATFORM_GPU:
             if config.provider != "vllm" or not base_url:

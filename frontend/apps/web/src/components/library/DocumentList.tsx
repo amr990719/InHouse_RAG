@@ -10,11 +10,13 @@ import {
   useListDocumentsQuery,
   useUploadFileMutation,
   type DocumentOut,
+  useMeQuery,
   type GroupOut,
 } from "@inhouse/api-client";
 import { Button, Chip, EmptyState, Icon, Notice, Skeleton } from "../ui";
 import { DropZone } from "./DropZone";
 import { SearchModels } from "./SearchModels";
+import { SplitReport } from "./SplitReport";
 
 const STATUS: Record<
   DocumentOut["status"],
@@ -33,14 +35,14 @@ const STATUS: Record<
   deleted: { label: "Deleted", tone: "neutral", icon: "delete", hint: "Removed" },
 };
 
-const ALLOWED = /\.(pdf|txt|md)$/i;
+const ALLOWED = /\.(pdf|docx|csv|txt|md)$/i;
 
 const PENDING = new Set<DocumentOut["status"]>(["uploaded", "processing", "deleting"]);
 
 /** File-type label for the row tile. */
 function kind(filename: string): string {
-  const ext = filename.split(".").pop()?.toLowerCase();
-  return ext === "pdf" ? "PDF" : ext === "md" ? "MD" : ext === "txt" ? "TXT" : "DOC";
+  const ext = filename.split(".").pop()?.toUpperCase() ?? "";
+  return ext === "DOCX" ? "DOC" : ext.slice(0, 4);
 }
 
 function size(bytes: number): string {
@@ -70,9 +72,10 @@ export function DocumentList({
   const [confirmDoc, setConfirmDoc] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const canWrite = group.my_access === "write";
+  const { data: me } = useMeQuery();
 
-  // Poll while anything is still being indexed or deleted.
-  const pending = docs?.some((d) => PENDING.has(d.status)) ?? false;
+  // Poll while anything is still being indexed, tested or deleted.
+  const pending = docs?.some((d) => PENDING.has(d.status) || d.split?.testing) ?? false;
   if (pending !== poll > 0) setPoll(pending ? 2500 : 0);
 
   // Used by both the file picker and drag-and-drop.
@@ -80,7 +83,7 @@ export function DocumentList({
     const problems: string[] = [];
     for (const file of files) {
       if (!ALLOWED.test(file.name)) {
-        problems.push(`${file.name}: Only PDF, .txt and .md files are supported.`);
+        problems.push(`${file.name}: Only PDF, Word (.docx), CSV, .txt and .md files work.`);
         continue;
       }
       const form = new FormData();
@@ -108,27 +111,27 @@ export function DocumentList({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold tracking-[0.2em] text-secondary uppercase">
-            Note group
+            {group.visibility === "private" ? "Private folder" : "Folder"}
           </p>
           <h2 className="min-w-0 font-headline text-2xl font-extrabold tracking-tight break-words text-primary">
             {group.name}
           </h2>
         </div>
         <div className="flex flex-wrap gap-2">
-          {readyCount > 0 && (
+          {readyCount > 0 && me?.can_chat && (
             <Link
-              href="/chat"
+              href={`/chat?folder=${group.id}`}
               className="inline-flex items-center justify-center gap-2 bg-primary px-5 py-2.5 text-sm font-bold text-on-primary shadow-sm transition-all hover:bg-primary-container hover:shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <Icon name="forum" />
-              Chat with this group
+              Chat with this folder
             </Link>
           )}
           <input
             ref={input}
             type="file"
             multiple
-            accept=".pdf,.txt,.md"
+            accept=".pdf,.docx,.csv,.txt,.md"
             className="hidden"
             onChange={(e) => void onFiles(Array.from(e.target.files ?? []))}
           />
@@ -143,7 +146,7 @@ export function DocumentList({
               icon="delete"
               onClick={() => setConfirmGroup(!confirmGroup)}
             >
-              Delete group
+              Delete folder
             </Button>
           )}
         </div>
@@ -165,7 +168,7 @@ export function DocumentList({
         <div className="flex items-center gap-3 border border-outline-variant bg-surface p-4">
           <Icon name="warning" className="text-error" />
           <span className="min-w-0 flex-1 text-sm">
-            Delete this group, all of its documents and its chats? This cannot be undone.
+            Delete this folder, all of its documents and its chats? This cannot be undone.
           </span>
           <Button variant="secondary" onClick={() => setConfirmGroup(false)}>
             Cancel
@@ -211,7 +214,7 @@ export function DocumentList({
         <EmptyState
           icon="description"
           title="No documents yet"
-          text="Upload a PDF, .txt or .md file to start asking questions about it."
+          text="Upload a PDF, Word, CSV, .txt or .md file to start asking questions about it."
           action={
             canWrite ? (
               <Button icon="upload_file" loading={uploading} onClick={() => input.current?.click()}>
@@ -279,6 +282,7 @@ export function DocumentList({
                     </Button>
                   ))}
               </div>
+              {d.status === "indexed" && <SplitReport doc={d} />}
               {d.error && (
                 <div className="px-4 pb-4">
                   <Notice tone="error">{d.error}</Notice>

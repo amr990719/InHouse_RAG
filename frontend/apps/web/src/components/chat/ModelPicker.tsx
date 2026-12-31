@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { builtInModel, modelLabel, type AgentOut } from "@inhouse/api-client";
+import { defaultModel, hostedModels, modelLabel, type AgentOut } from "@inhouse/api-client";
 import { Icon } from "../ui";
 
-/** Sits in the message box. The built-in local model is the default and needs no API key. */
+/** Sits in the message box. The platform's hosted model is the default when there is one, else the
+ * built-in local model; neither needs a user API key. */
 export function ModelPicker({
   agents,
   value,
@@ -19,10 +20,11 @@ export function ModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const builtIn = builtInModel(agents);
+  const fallback = defaultModel(agents);
+  const hosted = hostedModels(agents);
   const builtIns = agents.filter((a) => a.is_platform && a.kind === "local");
   const external = agents.filter((a) => !a.is_platform && !a.egress_blocked);
-  const current = agents.find((a) => a.id === value && !a.egress_blocked) ?? builtIn;
+  const current = agents.find((a) => a.id === value && !a.egress_blocked) ?? fallback;
 
   useEffect(() => {
     if (!open) return;
@@ -64,16 +66,15 @@ export function ModelPicker({
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex max-w-64 items-center gap-1.5 border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm font-semibold text-on-surface-variant hover:border-primary disabled:opacity-50"
+        className="flex h-9 max-w-64 items-center gap-1.5 rounded-lg px-2.5 text-sm text-on-surface-variant transition-colors hover:bg-surface-container disabled:opacity-50"
       >
-        <Icon name="smart_toy" />
         <span className="truncate">{current ? modelLabel(current) : "Choose a model"}</span>
-        <Icon name="expand_more" />
+        <Icon name="expand_more" className="!text-lg" />
       </button>
       {open && (
         <div
           role="listbox"
-          className="absolute bottom-full left-0 z-50 mb-2 w-80 border border-outline-variant bg-surface shadow-card"
+          className="absolute bottom-full left-0 z-50 mb-2 w-80 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest shadow-card"
         >
           <p className="px-3 pt-3 pb-1 text-xs font-semibold tracking-widest text-on-surface-variant uppercase">
             Built-in · free, runs locally
@@ -81,6 +82,16 @@ export function ModelPicker({
           {builtIns.map((a) => (
             <Option key={a.id} agent={a} />
           ))}
+          {hosted.length > 0 && (
+            <>
+              <p className="px-3 pt-3 pb-1 text-xs font-semibold tracking-widest text-on-surface-variant uppercase">
+                Platform · paid in credits
+              </p>
+              {hosted.map((a) => (
+                <Option key={a.id} agent={a} />
+              ))}
+            </>
+          )}
           {external.length > 0 && (
             <>
               <p className="px-3 pt-3 pb-1 text-xs font-semibold tracking-widest text-on-surface-variant uppercase">

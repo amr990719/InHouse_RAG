@@ -74,8 +74,8 @@ def test_index_chat_delete_and_isolation(world) -> None:  # type: ignore[no-unty
     run_worker()
     cols = {x["key"]: x["points"] for x in client.get(url, headers=h["a"]).json()["collections"]}
     assert cols.get(opt["key"], 0) > 0  # indexed with the company model only
-    chat = _new_chat(client, h["a"], g["id"])
-    names = [n for n, _ in _send(client, h["a"], chat["id"], "vacation days?")]
+    chat = _new_chat(client, h["m"], g["id"])
+    names = [n for n, _ in _send(client, h["m"], chat["id"], "vacation days?")]
     assert "sources" in names and names[-1] == "done"  # found through the company model
     # a member cannot manage models; the model in use cannot be removed
     d = f"{url}/models/{opt['id']}"
@@ -148,8 +148,8 @@ def test_own_qdrant_tenant_gets_company_models(world) -> None:  # type: ignore[n
     run_worker()  # company model -> acme__<key>
     cols = {x["key"]: x["points"] for x in client.get(url, headers=h["a"]).json()["collections"]}
     assert cols[default] > 0 and cols[opt["key"]] > 0
-    chat = _new_chat(client, h["a"], g["id"])
-    assert "sources" in [n for n, _ in _send(client, h["a"], chat["id"], "vacation days?")]
+    chat = _new_chat(client, h["m"], g["id"])
+    assert "sources" in [n for n, _ in _send(client, h["m"], chat["id"], "vacation days?")]
     # the main collection cannot be removed; the company model's vectors can (after switching)
     assert client.delete(f"{url}/collections/{default}", headers=h["a"]).status_code == 409
     assert client.delete(f"{url}/collections/{opt['key']}", headers=h["a"]).status_code == 409

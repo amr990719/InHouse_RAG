@@ -42,6 +42,18 @@ def _build(s: Settings, spec: EmbeddingSpec) -> Embeddings:
             api_key=SecretStr(api_key),
             check_embedding_ctx_length=False,  # send text as is; vLLM has no tiktoken for its model
         )
+    if spec.provider == "bedrock":  # e.g. amazon.titan-embed-text-v2:0 (256, 512 or 1024 dims)
+        from langchain_aws import BedrockEmbeddings
+
+        from app.adapters.agents.bedrock import runtime_client
+
+        region = s.aws_region or None
+        return BedrockEmbeddings(
+            model_id=spec.model,
+            region_name=region,
+            client=runtime_client(region),  # credentials are checked per call, not at startup
+            dimensions=spec.dimensions,  # sent to the model; must match the Qdrant collection
+        )
     if spec.provider == "fake":
         from app.adapters.memory.agents import FakeEmbeddingProvider
 

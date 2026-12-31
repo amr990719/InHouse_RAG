@@ -9,7 +9,8 @@ from app.agents.errors import (
 from app.core.config import Settings
 from app.core.crypto import KeyCipher
 from app.domain.models import (
-    BYOK_PROVIDERS,
+    KEYLESS_PROVIDERS,
+    MANAGED_PROVIDERS,
     AgentConfig,
     AgentKind,
     AgentTask,
@@ -57,16 +58,28 @@ def platform_agents(s: Settings) -> list[tuple[AgentConfig, str | None]]:
             is_default=True,
         )
         agents.append((gpu, getattr(s, "platform_gpu_api_key", "") or None))
-    if s.managed_provider in BYOK_PROVIDERS and s.managed_model and s.managed_api_key:
+    keyless = s.managed_provider in KEYLESS_PROVIDERS  # Bedrock: the server's AWS credentials
+    if (
+        s.managed_provider in MANAGED_PROVIDERS
+        and s.managed_model
+        and (s.managed_api_key or keyless)
+    ):
+        params: dict[str, object] = {}
+        if s.managed_provider == "bedrock":
+            params = {
+                "region": getattr(s, "aws_region", "") or None,
+                "max_tokens": getattr(s, "bedrock_max_tokens", 4096),
+            }
         managed = AgentConfig(
             id=_MANAGED_ID,
             owner_user_id=None,
             kind=AgentKind.MANAGED,
             provider=s.managed_provider,
             model=s.managed_model,
+            params=params,
             is_default=not agents,
         )
-        agents.append((managed, s.managed_api_key))
+        agents.append((managed, s.managed_api_key or None))
     local = AgentConfig(
         id=_LOCAL_ID,
         owner_user_id=None,
@@ -136,9 +149,11 @@ class AgentRegistry:
         task: AgentTask,
         *,
         preferred: UUID | None = None,
+        org_id: UUID | None = None,
     ) -> AgentProvider:
-        """Requested agent, else the group's, else the user's default, else the platform default."""
-        config = await self._pick(user_id, group_id, preferred)
+        """Requested agent, else the group's, else the user's default, else the platform default.
+        A chat over several folders has no group; org_id then says whose policy applies."""
+        config = await self._pick(user_id, group_id, preferred, org_id)
         provider = self.provider_for(config)
         missing = TASK_CAPABILITIES[task] - provider.capabilities
         if missing:
@@ -167,18 +182,23 @@ class AgentRegistry:
         return org is not None and org.kind == OrgKind.COMPANY
 
     async def _pick(
-        self, user_id: UUID, group_id: UUID | None, preferred: UUID | None
+        self,
+        user_id: UUID,
+        group_id: UUID | None,
+        preferred: UUID | None,
+        org_id: UUID | None = None,
     ) -> AgentConfig:
         own = await self._own(user_id)
         group = await self._groups.get(group_id) if group_id is not None else None
-        if group:  # only the group's org agents and the user's personal ones; never another org's
-            own = [c for c in own if c.org_id == group.owner_id or c.org_id is None]
+        owner = group.owner_id if group else org_id
+        if owner:  # only that org's agents and the user's personal ones; never another org's
+            own = [c for c in own if c.org_id == owner or c.org_id is None]
         platform = self.platform_configs()
         before = {c.id for c in platform + own}
         tenant = None
-        if group and self._tenants:
-            tenant = await self._tenants.resolve(group.owner_id, allow_suspended=True)
-            if tenant.egress_policy == "platform_only" and await self._is_company(group.owner_id):
+        if owner and self._tenants:
+            tenant = await self._tenants.resolve(owner, allow_suspended=True)
+            if tenant.egress_policy == "platform_only" and await self._is_company(owner):
                 platform = [c for c in platform if c.kind not in THIRD_PARTY_KINDS]
                 # the company's own agents stay: its admin added them and confirmed the data flow
         allowed = {c.id: c for c in platform + own}

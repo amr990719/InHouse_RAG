@@ -13,6 +13,8 @@ def _matches(c: ChunkRecord, f: SearchFilters) -> bool:
     return (
         c.owner_id == f.owner_id
         and (f.group_id is None or c.group_id == f.group_id)
+        and (f.group_ids is None or c.group_id in f.group_ids)
+        and (f.min_chunk is None or int(c.metadata.get("chunk", -1)) >= f.min_chunk)
         and (f.document_id is None or c.document_id == f.document_id)
     )
 

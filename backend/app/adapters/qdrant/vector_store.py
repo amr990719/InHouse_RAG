@@ -19,6 +19,12 @@ def _filter(f: SearchFilters) -> models.Filter:
                 key="document_id", match=models.MatchValue(value=str(f.document_id))
             )
         )
+    if f.group_ids is not None:  # an empty list matches nothing
+        anyof = models.MatchAny(any=[str(g) for g in f.group_ids])
+        must.append(models.FieldCondition(key="group_id", match=anyof))
+    if f.min_chunk is not None:
+        numbered = models.Range(gte=f.min_chunk)
+        must.append(models.FieldCondition(key="metadata.chunk", range=numbered))
     return models.Filter(must=must)  # type: ignore[arg-type]
 
 

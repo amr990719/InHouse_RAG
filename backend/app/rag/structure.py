@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -81,7 +82,8 @@ def parse_roles(reply: str, wanted: set[int]) -> dict[int, PageRole]:
 
 async def analyze_pages(model: BaseChatModel, pages: list[Page]) -> dict[int, PageRole]:
     """The role of every page. A group the model cannot answer is left out (its pages are plain
-    content), so a bad reply costs structure, never the document."""
+    content), so a bad reply costs structure, never the document. When the model server cannot be
+    reached at all the rest is skipped: every further group would only wait for the same error."""
     roles: dict[int, PageRole] = {}
     for i in range(0, len(pages), BATCH_PAGES):
         group = pages[i : i + BATCH_PAGES]
@@ -89,11 +91,15 @@ async def analyze_pages(model: BaseChatModel, pages: list[Page]) -> dict[int, Pa
             reply = await model.ainvoke(
                 [SystemMessage(PROMPT), HumanMessage("\n".join(_head(p) for p in group))]
             )
+        except (httpx.ConnectError, httpx.ConnectTimeout, ConnectionError):
+            log.warning("page structure skipped: the platform's local model is not reachable")
+            break
         except Exception:
             log.exception("page structure could not be read")
             continue
-        text: Any = reply.text
-        roles |= parse_roles(str(text() if callable(text) else text), {p.number for p in group})
+        text: Any = reply.text  # a string that older versions offer as a method
+        text = text if isinstance(text, str) else str(text())
+        roles |= parse_roles(text, {p.number for p in group})
     return roles
 
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ComponentProps, type FormEvent } from "react";
 import { signedIn, useAppDispatch } from "@inhouse/store";
-import { Button, DotPattern, Icon, Notice, TextField } from "./ui";
+import { Icon, Notice, TextField } from "./ui";
 
 /** Password-style field with a show/hide toggle (also used for API keys). */
 export function SecretField(props: ComponentProps<typeof TextField>) {
@@ -25,11 +25,72 @@ export function SecretField(props: ComponentProps<typeof TextField>) {
   );
 }
 
-const BRAND_POINTS = [
-  { icon: "memory", text: "The built-in model runs in-house, with no API key." },
-  { icon: "format_quote", text: "Every answer cites the file and page it used." },
-  { icon: "visibility_off", text: "Your chats stay private, even from admins." },
-];
+const authInput =
+  "box-border h-12 w-full rounded-lg border border-outline bg-surface-container-lowest px-3.5 text-base text-on-surface outline-none placeholder:text-on-surface-variant focus:outline-2 focus:-outline-offset-1 focus:outline-primary";
+
+/** An email or password field of the sign-in screens; passwords get an eye button to show them. */
+function AuthField({
+  id,
+  label,
+  type,
+  hint,
+  ...props
+}: Omit<ComponentProps<"input">, "id" | "type"> & {
+  id: string;
+  label: string;
+  type: "email" | "password";
+  hint?: string;
+}) {
+  const [shown, setShown] = useState(false);
+  const isPassword = type === "password";
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          name={id}
+          type={isPassword && shown ? "text" : type}
+          className={`${authInput} ${isPassword ? "pr-13" : ""}`}
+          {...props}
+        />
+        {isPassword && (
+          <button
+            type="button"
+            onClick={() => setShown((s) => !s)}
+            aria-label={shown ? "Hide password" : "Show password"}
+            aria-pressed={shown}
+            className="absolute top-0.5 right-0.5 flex size-11 items-center justify-center rounded-lg text-on-surface-variant hover:text-primary"
+          >
+            <Icon name={shown ? "visibility_off" : "visibility"} className="!text-xl" />
+          </button>
+        )}
+      </div>
+      {hint && <p className="text-sm text-on-surface-variant">{hint}</p>}
+    </div>
+  );
+}
+
+function Logo({ onDark }: { onDark?: boolean }) {
+  return (
+    <Link href="/" className="flex items-center gap-2.5 no-underline">
+      <span
+        className={`flex size-8 items-center justify-center rounded-lg ${
+          onDark ? "bg-on-primary/10" : "bg-primary"
+        } text-on-primary-container`}
+      >
+        <Icon name="shield_lock" className="!text-lg" />
+      </span>
+      <span
+        className={`text-xl font-semibold tracking-[-0.01em] ${onDark ? "text-on-primary" : "text-on-surface"}`}
+      >
+        inhouse
+      </span>
+    </Link>
+  );
+}
 
 export function AuthForm({
   mode,
@@ -75,112 +136,110 @@ export function AuthForm({
   }
 
   return (
-    <main className="grid min-h-screen bg-surface-container-low lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <main className="flex min-h-screen bg-surface-container-lowest text-on-surface">
       {/* Brand panel */}
-      <section className="relative hidden overflow-hidden bg-primary p-12 text-on-primary lg:flex lg:flex-col">
-        <DotPattern className="opacity-[0.07]" />
-        <Link href="/" className="relative flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center bg-on-primary/10 text-on-primary-container">
-            <Icon name="shield_lock" className="!text-xl" />
-          </span>
-          <span className="font-headline text-lg font-bold tracking-tight">inhouse</span>
-        </Link>
-        <div className="relative my-auto max-w-md space-y-8 py-12">
-          <h2 className="font-headline text-[clamp(2rem,1.2rem+2vw,3rem)] leading-[1.05] font-extrabold tracking-tight">
-            Your documents stay yours.{" "}
-            <span className="text-on-primary-container">Your answers come with sources.</span>
-          </h2>
-          <ul className="space-y-4">
-            {BRAND_POINTS.map((p) => (
-              <li key={p.text} className="flex items-center gap-3 text-on-primary/85">
-                <span className="flex size-9 shrink-0 items-center justify-center bg-on-primary/10 text-on-primary-container">
-                  <Icon name={p.icon} className="!text-lg" />
-                </span>
-                {p.text}
-              </li>
-            ))}
-          </ul>
+      <section className="hidden min-w-0 flex-1 flex-col justify-between gap-14 bg-primary px-12 pt-10 pb-12 text-on-primary lg:flex">
+        <Logo onDark />
+        <div aria-hidden className="flex max-w-[440px] flex-col gap-3.5 text-base leading-relaxed">
+          <div className="max-w-[85%] self-end rounded-[14px] bg-primary-container px-4 py-2.5">
+            What is the hotel limit for business trips?
+          </div>
+          <div className="flex flex-col gap-3 rounded-[14px] bg-surface-container-lowest px-5 py-[18px] text-on-surface">
+            <p>
+              Hotels are covered up to <strong className="font-semibold">€140 per night</strong> in
+              Germany.
+            </p>
+            <p className="flex items-center gap-2 text-sm font-medium text-primary">
+              <Icon name="description" className="!text-base" />
+              Travel policy.pdf, page 4
+            </p>
+          </div>
         </div>
-        <p className="relative text-xs text-on-primary/60">Private RAG that runs in-house.</p>
+        <p className="text-[clamp(1.75rem,1.2rem+1.2vw,2rem)] leading-tight font-semibold tracking-[-0.02em]">
+          Your documents stay yours.{" "}
+          <span className="block text-on-primary-container">Your answers come with sources.</span>
+        </p>
       </section>
 
       {/* Form */}
-      <div className="flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md">
-          <Link href="/" className="mb-8 flex items-center gap-2.5 text-primary lg:hidden">
-            <span className="flex size-9 items-center justify-center bg-primary text-on-primary">
-              <Icon name="shield_lock" className="!text-xl" />
-            </span>
-            <span className="font-headline text-lg font-bold tracking-tight">inhouse</span>
-          </Link>
-          <form
-            method="post"
-            onSubmit={submit}
-            className="space-y-5 border border-outline-variant bg-surface-container-lowest p-6 shadow-card sm:p-8"
-          >
-            <div className="space-y-2">
-              <p className="text-[11px] font-semibold tracking-[0.2em] text-secondary uppercase">
-                {isSignIn ? "Welcome back" : "You're invited"}
-              </p>
-              <h1 className="font-headline text-[clamp(1.6rem,1.2rem+1.2vw,2.25rem)] leading-tight font-extrabold tracking-tight text-primary">
-                {isSignIn ? "Sign in" : "Accept your invite"}
-              </h1>
-              <p className="text-sm text-on-surface-variant">
-                {isSignIn
-                  ? "Sign in to your company's knowledge base."
-                  : "Use the email address your invite was sent to and a password of at least 8 characters."}
-              </p>
-            </div>
+      <div className="flex min-w-0 flex-1 items-center justify-center px-8 py-14">
+        <div className="flex w-full max-w-[360px] flex-col gap-7">
+          <div className="lg:hidden">
+            <Logo />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <h1 className="text-[2rem] leading-tight font-semibold tracking-[-0.02em]">
+              {isSignIn ? "Sign in" : "Accept your invite"}
+            </h1>
+            <p className="text-base text-on-surface-variant">
+              {isSignIn
+                ? "Use your company account."
+                : "Use the email address your invite was sent to and a password of at least 8 characters."}
+            </p>
+          </div>
+          <form method="post" onSubmit={submit} className="flex flex-col gap-[18px]">
             {error && <Notice tone="error">{error}</Notice>}
-            <TextField
+            <AuthField
               id="email"
-              name="email"
               type="email"
               label="Email"
+              placeholder="name@company.com"
               autoComplete="email"
               autoFocus
               required
             />
-            <SecretField
+            <AuthField
               id="password"
-              name="password"
+              type="password"
               label="Password"
+              placeholder={isSignIn ? "Your password" : "At least 8 characters"}
               autoComplete={isSignIn ? "current-password" : "new-password"}
               minLength={8}
               required
-              hint={isSignIn ? undefined : "At least 8 characters."}
             />
             {!isSignIn && (
-              <SecretField
+              <AuthField
                 id="confirm"
-                name="confirm"
+                type="password"
                 label="Repeat password"
                 autoComplete="new-password"
                 minLength={8}
                 required
               />
             )}
-            <Button type="submit" loading={busy} className="w-full">
+            <button
+              type="submit"
+              disabled={busy}
+              aria-busy={busy || undefined}
+              className="mt-1.5 flex h-12 items-center justify-center gap-2 rounded-lg bg-primary text-base font-semibold text-on-primary transition-colors hover:bg-primary-container disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {busy && <Icon name="progress_activity" className="animate-spin" />}
               {isSignIn ? "Sign in" : "Create account"}
-            </Button>
-            <p className="text-sm text-on-surface-variant">
-              Companies are set up by us.{" "}
-              <Link href="/pricing" className="font-semibold text-primary underline">
-                See pricing
-              </Link>
-            </p>
+            </button>
+          </form>
+          <div className="flex flex-col gap-1.5 text-on-surface-variant">
+            {isSignIn && <p>Forgot your password? Ask your admin.</p>}
             {(!isSignIn || signupAllowed) && (
-              <p className="text-sm text-on-surface-variant">
-                {isSignIn ? "Invited? " : "Already have an account? "}
+              <p>
+                {isSignIn ? "New here? " : "Already have an account? "}
                 <Link
                   href={isSignIn ? "/sign-up" : "/sign-in"}
-                  className="font-semibold text-primary underline"
+                  className="font-medium text-primary hover:text-primary-container"
                 >
                   {isSignIn ? "Accept your invite" : "Sign in"}
                 </Link>
               </p>
             )}
-          </form>
+            <p>
+              Companies are set up by us.{" "}
+              <Link
+                href="/pricing"
+                className="font-medium text-primary hover:text-primary-container"
+              >
+                See pricing
+              </Link>
+            </p>
+          </div>
         </div>
       </div>
     </main>

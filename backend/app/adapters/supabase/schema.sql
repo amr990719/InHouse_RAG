@@ -271,12 +271,16 @@ begin
     return n;
 end $$;
 
--- Leases due events for p_lease so concurrent workers never take the same row.
-create or replace function claim_outbox_events(p_limit integer, p_lease interval)
+-- Leases due events for p_lease so concurrent workers never take the same row. p_types: only these
+-- kinds of work (the chunking agent has a worker of its own, so uploads never wait for it).
+drop function if exists claim_outbox_events(integer, interval);
+create or replace function claim_outbox_events(
+    p_limit integer, p_lease interval, p_types text[] default null)
 returns setof outbox_events language sql as $$
     with due as (
         select id from outbox_events
         where processed_at is null and available_at <= now()
+          and (p_types is null or type = any(p_types))
         order by created_at
         limit p_limit
         for update skip locked
@@ -309,7 +313,7 @@ revoke all on function
     requeue_documents(),
     requeue_tenant_documents(uuid),
     requeue_group_documents(uuid),
-    claim_outbox_events(integer, interval)
+    claim_outbox_events(integer, interval, text[])
     from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------
@@ -511,3 +515,78 @@ create table if not exists document_embeddings (
 create index if not exists document_embeddings_group_idx on document_embeddings(group_id);
 alter table document_embeddings enable row level security;
 revoke all on document_embeddings from anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------
+-- Departments and folder access (additive). Rules: backend, services/access.py decide().
+-- ---------------------------------------------------------------------------------------------
+create table if not exists departments (
+    id          uuid primary key default gen_random_uuid(),
+    org_id      uuid not null references organizations(id) on delete cascade,
+    name        text not null check (length(btrim(name)) between 1 and 80),
+    created_at  timestamptz not null default now(),
+    unique (id, org_id)                        -- target of the composite foreign keys below
+);
+create unique index if not exists departments_org_name_idx on departments(org_id, lower(name));
+
+-- The composite keys make the database refuse a department, person or folder of another company.
+create table if not exists department_members (
+    org_id        uuid not null,
+    department_id uuid not null,
+    user_id       uuid not null,
+    created_at    timestamptz not null default now(),
+    primary key (department_id, user_id),
+    foreign key (department_id, org_id) references departments(id, org_id) on delete cascade,
+    foreign key (org_id, user_id) references memberships(org_id, user_id) on delete cascade
+);
+create index if not exists department_members_user_idx on department_members(org_id, user_id);
+
+-- company: every member reads it. restricted: only who it was granted to. private: one member's own.
+-- Folders from before this change stay open to the whole company, as they were.
+alter table groups add column if not exists visibility text not null default 'company'
+    check (visibility in ('company','restricted','private'));
+alter table groups add column if not exists private_to uuid references users(id);
+do $$ begin
+    if not exists (select 1 from pg_constraint where conname = 'groups_private_owner') then
+        alter table groups add constraint groups_private_owner
+            check ((visibility = 'private') = (private_to is not null));
+    end if;
+end $$;
+create unique index if not exists groups_id_owner_idx on groups(id, owner_id);
+
+create table if not exists folder_grants (
+    id            uuid primary key default gen_random_uuid(),
+    org_id        uuid not null,
+    group_id      uuid not null,
+    department_id uuid,
+    user_id       uuid,
+    granted_by    uuid,
+    created_at    timestamptz not null default now(),
+    check (num_nonnulls(department_id, user_id) = 1),
+    unique (group_id, department_id),
+    unique (group_id, user_id),
+    foreign key (group_id, org_id) references groups(id, owner_id) on delete cascade,
+    foreign key (department_id, org_id) references departments(id, org_id) on delete cascade,
+    foreign key (org_id, user_id) references memberships(org_id, user_id) on delete cascade
+);
+create index if not exists folder_grants_org_idx on folder_grants(org_id);
+
+-- A chat over everything its owner may read has no folder. used_group_ids: folders whose text was
+-- shown to the model; the chat is hidden when one of them is no longer readable.
+alter table chats alter column group_id drop not null;
+alter table chats add column if not exists org_id uuid references organizations(id) on delete cascade;
+alter table chats add column if not exists used_group_ids uuid[] not null default '{}';
+do $$ begin
+    if not exists (select 1 from pg_constraint where conname = 'chats_scope') then
+        alter table chats add constraint chats_scope check (num_nonnulls(group_id, org_id) >= 1);
+    end if;
+end $$;
+create index if not exists chats_owner_org_idx on chats(owner_id, org_id, updated_at desc)
+    where group_id is null;
+
+-- How a document was split and what the chunking agent measured.
+alter table documents add column if not exists index_report jsonb;
+
+alter table departments        enable row level security;
+alter table department_members enable row level security;
+alter table folder_grants      enable row level security;
+revoke all on departments, department_members, folder_grants from anon, authenticated;

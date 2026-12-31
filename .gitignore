@@ -8,6 +8,8 @@ node_modules/
 .next/
 .expo/
 dist/
+.demo/
+guard-lab.json
 *.tsbuildinfo
 .env.local
 .env.*.local

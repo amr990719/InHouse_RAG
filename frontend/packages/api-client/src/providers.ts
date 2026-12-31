@@ -46,9 +46,23 @@ export function builtInModel(agents: AgentOut[] | undefined): AgentOut | undefin
   return agents?.find((a) => a.is_platform && a.kind === "local");
 }
 
-/** "Claude · claude-sonnet-5-5", or "Built-in · llama3.1:8b". */
+/** Models the platform hosts with a cloud provider (e.g. Amazon Bedrock): no user key, paid in credits. */
+export function hostedModels(agents: AgentOut[] | undefined): AgentOut[] {
+  return agents?.filter((a) => a.is_platform && a.kind === "managed" && !a.egress_blocked) ?? [];
+}
+
+/** A new chat starts on the platform's hosted model when there is one, else on the built-in one. */
+export function defaultModel(agents: AgentOut[] | undefined): AgentOut | undefined {
+  return hostedModels(agents)[0] ?? builtInModel(agents);
+}
+
+/** Display names of providers the platform runs itself (never a user's own key). */
+const PLATFORM_PROVIDER_NAMES: Record<string, string> = { bedrock: "Amazon Bedrock" };
+
+/** "Claude · claude-sonnet-5-5", "Built-in · llama3.1:8b", or "Amazon Bedrock · qwen.qwen3-32b-v1:0". */
 export function modelLabel(agent: AgentOut): string {
   if (agent.is_platform && agent.kind === "local") return `Built-in · ${agent.model}`;
   const provider = EXTERNAL_PROVIDERS.find((p) => p.id === agent.provider);
-  return `${provider?.name ?? agent.provider} · ${agent.model}`;
+  const name = provider?.name ?? PLATFORM_PROVIDER_NAMES[agent.provider] ?? agent.provider;
+  return `${name} · ${agent.model}`;
 }

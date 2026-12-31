@@ -88,7 +88,7 @@ async def add_member(
     c: Container = Depends(get_container),
 ) -> MemberOut:
     """Adds a normal user (role member) by email, creating and inviting the account if none
-    exists. Uses one seat. Everyone in the workspace reads all folders; only admins write."""
+    exists. Uses one seat. What they may read comes from their departments and folder access."""
     await _company(c, user, org_id)
     if body.role not in (None, "member"):
         raise HTTPException(403, OPERATOR_ONLY)
@@ -107,6 +107,7 @@ async def add_member(
         invited = await c.users.get_or_create(account.id, account.email)
         await c.orgs.ensure_personal(invited.id, invited.email)
     await c.orgs.set_member(org_id, invited.id, Role.MEMBER)
+    await c.audit.add(user.id, "member.add", org_id, {"user_id": str(invited.id)})
     return MemberOut(user_id=invited.id, email=invited.email, role=Role.MEMBER)
 
 
@@ -124,3 +125,4 @@ async def remove_member(
     if role == Role.ADMIN:
         raise HTTPException(403, OPERATOR_ONLY)
     await c.orgs.remove_member(org_id, member_id)
+    await c.audit.add(user.id, "member.remove", org_id, {"user_id": str(member_id)})

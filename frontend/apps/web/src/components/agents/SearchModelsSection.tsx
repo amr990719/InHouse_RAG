@@ -225,7 +225,7 @@ export function SearchModelsSection() {
                     </Chip>
                     {current && (
                       <Chip tone="success" icon="check_circle">
-                        Default for new groups
+                        Default for new folders
                       </Chip>
                     )}
                   </div>
@@ -262,7 +262,7 @@ export function SearchModelsSection() {
                   <Icon name="warning" className="text-error" />
                   <span className="flex-1 text-sm">
                     Removing a model does not delete documents. Groups that use it keep their
-                    vectors until you remove it from the group.
+                    vectors until you remove it from the folder.
                   </span>
                   <Button
                     variant="danger"

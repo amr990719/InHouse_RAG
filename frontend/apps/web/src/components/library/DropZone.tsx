@@ -69,7 +69,9 @@ export function DropZone({
       <p className="font-bold text-primary">
         {disabled ? "Uploading…" : over ? "Drop to upload" : "Drag files here, or click to choose"}
       </p>
-      <p className="text-sm text-on-surface-variant">PDF, .txt and .md files up to 20 MB.</p>
+      <p className="text-sm text-on-surface-variant">
+        PDF, Word, CSV, .txt and .md files up to 20 MB.
+      </p>
     </div>
   );
 }

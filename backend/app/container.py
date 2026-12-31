@@ -1,6 +1,6 @@
 """Wiring: the only place that maps config to adapters. Adapters are imported lazily."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -13,9 +13,10 @@ from app.agents.registry import AgentRegistry
 from app.core.config import Settings
 from app.core.crypto import FernetCipher, KeyCipher
 from app.domain.billing import Limit
-from app.domain.models import AgentKind, collection_name
+from app.domain.models import AgentConfig, AgentKind, OrgKind, collection_name
 from app.domain.tenancy import DataSource
-from app.guardrails.input import BasicInputGuardrail
+from app.guardrails.input import BasicInputGuardrail, InputGuardrail
+from app.guardrails.model import CHECKS, ModelInputGuardrail
 from app.guardrails.output import BasicOutputGuardrail
 from app.ports.agents import EmbeddingProvider
 from app.ports.auth import AuthProvider
@@ -28,6 +29,7 @@ from app.ports.billing_repos import (
 )
 from app.ports.file_storage import FileStorage
 from app.ports.repositories import (
+    AccessRepo,
     AgentConfigRepo,
     ChatRepo,
     DocumentEmbeddingRepo,
@@ -48,6 +50,7 @@ from app.ports.tenancy import (
 )
 from app.ports.vector_store import VectorStore
 from app.services.access import AccessService
+from app.services.access_admin import AccessAdminService
 from app.services.agents import AgentService
 from app.services.billing import LedgerService
 from app.services.chat_runs import ChatRunner
@@ -60,7 +63,7 @@ from app.services.plans import PlanService
 from app.services.tenancy import TenantService
 from app.services.tenant_admin import TenantAdminService
 from app.services.tenant_settings import TenantSettingsService
-from app.workflows.chat import ChatDeps, build_chat_graph
+from app.workflows.chat import SYSTEM_PROMPT, ChatDeps, build_chat_graph
 
 
 @dataclass
@@ -69,6 +72,16 @@ class Billing:
     ledger: LedgerService
     credits: CreditService
     subs: SubscriptionRepo
+
+
+@dataclass
+class Tuning:
+    """The chunking agent's settings and the model it may use for a tenant."""
+
+    enabled: bool
+    questions: int
+    max_seconds: int
+    model_for: Callable[[UUID], Awaitable[tuple[BaseChatModel, str] | None]]
 
 
 @dataclass
@@ -107,6 +120,9 @@ class Container:
     embedding_models: EmbeddingModelService
     group_embeddings: GroupEmbeddingService
     doc_embeddings: DocumentEmbeddingRepo
+    access_admin: AccessAdminService
+    tuning: Tuning
+    rules: AccessRepo
 
 
 def _unknown(kind: str, value: str) -> ValueError:
@@ -182,7 +198,57 @@ def build_tenant_admin(
     )  # fmt: skip
 
 
+def own_model(registry: AgentRegistry) -> AgentConfig | None:
+    """The platform's own model, the GPU one first. Text sent to it stays on our machines."""
+    kinds = (AgentKind.PLATFORM_GPU, AgentKind.LOCAL)
+    return next((c for k in kinds for c in registry.platform_configs() if c.kind == k), None)
+
+
+def build_guardrail(s: Settings, registry: AgentRegistry) -> InputGuardrail:
+    rules, config = BasicInputGuardrail(), own_model(registry)
+    if s.guard_model_check == "off" or config is None:
+        return rules
+    if s.guard_model_check not in CHECKS:
+        raise _unknown("GUARD_MODEL_CHECK", s.guard_model_check)
+    model = registry.provider_for(config).chat_model(purpose="router")
+    return ModelInputGuardrail(rules, model, s.guard_model_check)
+
+
+def build_tuning(
+    s: Settings, registry: AgentRegistry, tenants: TenantService, orgs: OrgRepo
+) -> Tuning:
+    kinds = {
+        "local": (AgentKind.PLATFORM_GPU, AgentKind.LOCAL),
+        "managed": (AgentKind.MANAGED,),
+        "off": (),
+    }
+    if s.autopilot_model not in kinds:
+        raise _unknown("AUTOPILOT_MODEL", s.autopilot_model)
+    configs = [c for k in kinds[s.autopilot_model] for c in registry.platform_configs()
+               if c.kind == k]  # fmt: skip
+
+    async def model_for(tenant_id: UUID) -> tuple[BaseChatModel, str] | None:
+        if not configs:
+            return None
+        config = configs[0]
+        if config.kind == AgentKind.MANAGED:  # sends document text out: the company must allow it
+            org = await orgs.get(tenant_id)
+            tenant = await tenants.resolve(tenant_id, allow_suspended=True)
+            if (org is None or org.kind == OrgKind.COMPANY) and (
+                tenant.egress_policy == "platform_only"
+            ):
+                return None
+        return registry.provider_for(config).chat_model(purpose="router"), config.model
+
+    return Tuning(bool(configs), s.autopilot_questions, s.autopilot_max_seconds, model_for)
+
+
 async def build_container(s: Settings) -> Container:
+    if s.aws_bearer_token_bedrock:
+        from app.adapters.agents.bedrock import use_api_key
+
+        use_api_key(s.aws_bearer_token_bedrock)
+
     sb: Any = None
     if "supabase" in (s.data_store, s.file_storage, s.auth_provider):
         if not (s.supabase_url and s.supabase_secret_key):
@@ -201,6 +267,7 @@ async def build_container(s: Settings) -> Container:
     chats: ChatRepo
     tenant_repo: TenantRepo
     doc_embeddings: DocumentEmbeddingRepo
+    rules: AccessRepo
     if s.data_store == "memory":
         from app.adapters.memory import repositories as mem
 
@@ -210,7 +277,7 @@ async def build_container(s: Settings) -> Container:
         emb_models: EmbeddingModelRepo = mem.MemoryEmbeddingModelRepo(db)
         usage, outbox = mem.MemoryUsageRepo(db), mem.MemoryOutboxRepo(db)
         chats, orgs = mem.MemoryChatRepo(db), mem.MemoryOrgRepo(db)
-        doc_embeddings = mem.MemoryDocumentEmbeddingRepo(db)
+        doc_embeddings, rules = mem.MemoryDocumentEmbeddingRepo(db), mem.MemoryAccessRepo(db)
         from app.adapters.memory.tenants import MemoryTenantRepo
 
         tenant_repo = MemoryTenantRepo()
@@ -222,7 +289,7 @@ async def build_container(s: Settings) -> Container:
         emb_models = sr.SupabaseEmbeddingModelRepo(sb)
         usage, outbox = sr.SupabaseUsageRepo(sb), sr.SupabaseOutboxRepo(sb)
         chats, orgs = sr.SupabaseChatRepo(sb), sr.SupabaseOrgRepo(sb)
-        doc_embeddings = sr.SupabaseDocumentEmbeddingRepo(sb)
+        doc_embeddings, rules = sr.SupabaseDocumentEmbeddingRepo(sb), sr.SupabaseAccessRepo(sb)
         from app.adapters.supabase.tenants import SupabaseTenantRepo
 
         tenant_repo = SupabaseTenantRepo(sb)
@@ -294,7 +361,7 @@ async def build_container(s: Settings) -> Container:
 
     cipher = FernetCipher(s.inhouse_master_key)
     factory = make_provider_factory(s.ollama_base_url)
-    access = AccessService(orgs, groups)
+    access = AccessService(orgs, groups, rules)
     registry = AgentRegistry(agent_configs, groups, orgs, cipher, factory, s, tenants)
     credit_policy = CreditPolicy.from_settings(s)
     audit, operators = build_audit(s, sb, users)
@@ -324,8 +391,8 @@ async def build_container(s: Settings) -> Container:
             vectors=vectors,
             usage=usage,
             credit_policy=credit_policy,
-            input_guardrail=BasicInputGuardrail(),
-            output_guardrail=BasicOutputGuardrail(),
+            input_guardrail=build_guardrail(s, registry),
+            output_guardrail=BasicOutputGuardrail(SYSTEM_PROMPT),
             retrieval_limit=s.retrieval_limit,
             show_sources=s.answer_sources,
             max_context_chars=s.retrieval_max_chars,
@@ -335,8 +402,7 @@ async def build_container(s: Settings) -> Container:
     )
     # Pages are read for their structure by the platform's local model only: no document text is
     # sent to an outside provider while indexing.
-    own_kinds = (AgentKind.PLATFORM_GPU, AgentKind.LOCAL)  # our own models only, the GPU one first
-    local = next((c for k in own_kinds for c in registry.platform_configs() if c.kind == k), None)
+    local = own_model(registry)
     structure_model = (
         (lambda: registry.provider_for(local).chat_model(purpose="router")) if local else None
     )
@@ -357,4 +423,6 @@ async def build_container(s: Settings) -> Container:
             partial(build_company_embeddings, environment=s.environment),
         ),
         group_embeddings, doc_embeddings,
+        AccessAdminService(access, rules, orgs, groups, documents, audit),
+        build_tuning(s, registry, tenants, orgs), rules,
     )  # fmt: skip

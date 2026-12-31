@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.errors import register_error_handlers
 from app.api.v1 import (
+    access,
     admin,
     agents,
     auth,
@@ -26,7 +27,7 @@ from app.api.v1 import (
 from app.container import build_container
 from app.core.config import get_settings
 from app.core.logging import RequestContextMiddleware, setup_logging
-from app.workers.run import build_worker
+from app.workers.run import run_workers
 
 settings = get_settings()
 setup_logging(settings.log_format)
@@ -45,7 +46,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.container = c
         if settings.run_worker:
             tasks = [
-                asyncio.create_task(build_worker(c).run_forever(stop)),
+                asyncio.create_task(run_workers(c, stop)),
                 asyncio.create_task(c.data_sources.run_health_loop(stop)),
             ]
     yield
@@ -76,6 +77,7 @@ for r in (
     me.router,
     agents.router,
     orgs.router,
+    access.router,
     groups.router,
     group_embeddings.router,
     documents.router,

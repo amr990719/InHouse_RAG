@@ -68,14 +68,20 @@ class BoundVectors:
         *,
         group_id: UUID | None = None,
         document_id: UUID | None = None,
+        group_ids: list[UUID] | None = None,
         limit: int,
     ) -> list[ScoredChunk]:
+        if group_ids is not None and not group_ids:
+            return []  # nothing is readable: never fall through to an unfiltered search
         hits = await self._run(
             lambda: self._store.search(
                 self._collection,
                 query_vector,
                 filters=SearchFilters(
-                    owner_id=self._tenant, group_id=group_id, document_id=document_id
+                    owner_id=self._tenant,
+                    group_id=group_id,
+                    document_id=document_id,
+                    group_ids=group_ids,
                 ),
                 limit=limit,
             ),
@@ -91,6 +97,10 @@ class BoundVectors:
         if group_id is None and document_id is None:
             raise ValueError("delete needs a group or document; use delete_all")
         await self._delete(group_id, document_id)
+
+    async def delete_leftovers(self, document_id: UUID, count: int) -> None:
+        f = SearchFilters(owner_id=self._tenant, document_id=document_id, min_chunk=count)
+        await self._run(lambda: self._store.delete(self._collection, filters=f))
 
     async def delete_all(self) -> None:
         """Whole tenant. A dedicated platform collection is dropped; on a tenant's own server

@@ -103,6 +103,12 @@ def _members(e, h, org):  # type: ignore[no-untyped-def]
     return e.client.get(f"{API}/orgs/{org}/members", headers=h)
 
 
+def _folder(e, h, name):  # type: ignore[no-untyped-def]
+    """A folder that every member of the company reads."""
+    body = {"name": name, "visibility": "company"}
+    return e.client.post(f"{API}/groups", headers=h, json=body).json()["id"]
+
+
 def test_bf1_seat_limit_then_operator_raises_seats(env) -> None:  # type: ignore[no-untyped-def]
     op = env.operator()
     org = env.company(op, "Acme", "admin@acme.io", ["u1@acme.io", "u2@acme.io"], seats=3)
@@ -123,7 +129,7 @@ def test_bf2_admin_uploads_member_reads_and_chats(env) -> None:  # type: ignore[
     op = env.operator()
     org = env.company(op, "Acme", "admin@acme.io", ["m@acme.io"])
     admin, member = env.login("admin@acme.io"), env.login("m@acme.io")
-    gid = env.client.post(f"{API}/groups", headers=admin, json={"name": "HR"}).json()["id"]
+    gid = _folder(env, admin, "HR")
     doc = env.upload(admin, gid)
     assert doc.status_code == 201
     env.run_worker()
@@ -147,10 +153,10 @@ def test_bf3_two_companies_are_isolated(env) -> None:  # type: ignore[no-untyped
     env.company(op, "A", "admin@a.io", ["m@a.io"])
     env.company(op, "B", "admin@b.io", ["m@b.io"])
     a_admin, b_admin, b_mem = (env.login(x) for x in ("admin@a.io", "admin@b.io", "m@b.io"))
-    gid = env.client.post(f"{API}/groups", headers=a_admin, json={"name": "A"}).json()["id"]
+    gid = _folder(env, a_admin, "A")
     doc = env.upload(a_admin, gid).json()
     env.run_worker()
-    chat_id, _ = env.ask(a_admin, gid)
+    chat_id, _ = env.ask(env.login("m@a.io"), gid)
     for h in (b_admin, b_mem):
         assert env.client.get(f"{API}/groups/{gid}/documents", headers=h).status_code == 404
         assert (
@@ -163,7 +169,7 @@ def test_bf3_two_companies_are_isolated(env) -> None:  # type: ignore[no-untyped
         assert env.client.post(f"{API}/groups/{gid}/chats", json={}, headers=h).status_code == 404
         assert gid not in [g["id"] for g in env.client.get(f"{API}/groups", headers=h).json()]
     # B asks about text that only exists in A
-    bg = env.client.post(f"{API}/groups", headers=b_admin, json={"name": "B"}).json()["id"]
+    bg = _folder(env, b_admin, "B")
     _, ev = env.ask(b_mem, bg, "What is the secret codeword?")
     assert ev["sources"]["sources"] == []
     assert "zebra" not in json.dumps(ev)
@@ -180,7 +186,7 @@ def test_bf4_chats_are_private(env) -> None:  # type: ignore[no-untyped-def]
     op = env.operator()
     org = env.company(op, "Acme", "admin@acme.io", ["m@acme.io"])
     admin, member = env.login("admin@acme.io"), env.login("m@acme.io")
-    gid = env.client.post(f"{API}/groups", headers=admin, json={"name": "HR"}).json()["id"]
+    gid = _folder(env, admin, "HR")
     env.upload(admin, gid)
     env.run_worker()
     cid, _ = env.ask(member, gid)
@@ -213,7 +219,7 @@ def test_bf5_embedding_switch_reindex_and_delete(env) -> None:  # type: ignore[n
     opts = env.client.get(url, headers=admin).json()["options"]
     key_a, key_b = opts[0]["key"], "b__8"
     assert key_b in [o["key"] for o in opts]
-    gid = env.client.post(f"{API}/groups", headers=admin, json={"name": "g"}).json()["id"]
+    gid = _folder(env, admin, "g")
     d1 = env.upload(admin, gid, DOC_A, "one.txt").json()
     env.run_worker()
     assert set(k.split("__", 1)[1] for k in _collections(env, org)) == {key_a}
@@ -289,12 +295,12 @@ def test_bf7_sign_up_closed(env, monkeypatch) -> None:  # type: ignore[no-untype
 
 def test_bf8_suspend_and_resume(env) -> None:  # type: ignore[no-untyped-def]
     op = env.operator()
-    org = env.company(op, "Acme", "admin@acme.io")
-    admin = env.login("admin@acme.io")
-    gid = env.client.post(f"{API}/groups", headers=admin, json={"name": "g"}).json()["id"]
-    chat = env.client.post(f"{API}/groups/{gid}/chats", json={}, headers=admin).json()
+    org = env.company(op, "Acme", "admin@acme.io", ["m@acme.io"])
+    admin, member = env.login("admin@acme.io"), env.login("m@acme.io")
+    gid = _folder(env, admin, "g")
+    chat = env.client.post(f"{API}/groups/{gid}/chats", json={}, headers=member).json()
     say = lambda: env.client.post(  # noqa: E731
-        f"{API}/chats/{chat['id']}/messages", json={"message": "hi"}, headers=admin
+        f"{API}/chats/{chat['id']}/messages", json={"message": "hi"}, headers=member
     )
     assert env.client.post(f"{API}/admin/tenants/{org}/suspend", headers=op).status_code == 204
     for r in (
@@ -336,7 +342,7 @@ def test_bf10_org_agent_key_hidden_and_usable_by_member(env) -> None:  # type: i
     op = env.operator()
     org = env.company(op, "Acme", "admin@acme.io", ["m@acme.io"])
     admin, member = env.login("admin@acme.io"), env.login("m@acme.io")
-    gid = env.client.post(f"{API}/groups", headers=admin, json={"name": "g"}).json()["id"]
+    gid = _folder(env, admin, "g")
     env.upload(admin, gid)
     env.run_worker()
     body = {"kind": "custom_endpoint", "model": "m", "api_key": "sk-secret-1234567890",

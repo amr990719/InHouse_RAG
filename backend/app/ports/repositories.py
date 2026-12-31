@@ -1,5 +1,6 @@
 """Customer-data ports. AccessService decides folder and document access; chats are per user."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal, Protocol
 from uuid import UUID
@@ -8,10 +9,12 @@ from app.domain.models import (
     AgentConfig,
     Chat,
     ChatMessage,
+    Department,
     Document,
     DocumentEmbedding,
     DocumentStatus,
     EmbeddingModel,
+    FolderGrant,
     Group,
     Membership,
     Organization,
@@ -20,6 +23,7 @@ from app.domain.models import (
     Role,
     UsageRecord,
     User,
+    Visibility,
 )
 
 
@@ -53,7 +57,14 @@ class GroupRepo(Protocol):
         name: str,
         description: str,
         embedding_models: list[str] | None = None,
+        *,
+        visibility: Visibility = Visibility.COMPANY,
+        private_to: UUID | None = None,
     ) -> Group: ...
+    async def set_visibility(self, group_id: UUID, visibility: Visibility) -> Group | None:
+        """Company or restricted; a private folder keeps its owner and is never changed here."""
+        ...
+
     async def set_embedding_models(self, group_id: UUID, keys: list[str]) -> Group | None: ...
     async def get(self, group_id: UUID) -> Group | None: ...
     async def list_by_orgs(self, org_ids: list[UUID]) -> list[Group]: ...
@@ -63,6 +74,37 @@ class GroupRepo(Protocol):
     async def delete(self, group_id: UUID) -> bool: ...
 
 
+class AccessRepo(Protocol):
+    """Departments and folder grants. What they allow is decided in AccessService.decide()."""
+
+    async def departments(self, org_id: UUID) -> list[Department]:
+        """With their member ids, by name."""
+        ...
+
+    async def create_department(self, org_id: UUID, name: str) -> Department:
+        """Raises DuplicateDepartment (names ignore case)."""
+        ...
+
+    async def rename_department(self, org_id: UUID, department_id: UUID, name: str) -> bool: ...
+    async def delete_department(self, org_id: UUID, department_id: UUID) -> bool:
+        """Its memberships and folder grants go with it."""
+        ...
+
+    async def set_department_member(
+        self, org_id: UUID, department_id: UUID, user_id: UUID, member: bool
+    ) -> None:
+        """Only for members of the organization. Idempotent."""
+        ...
+
+    async def departments_of(self, org_id: UUID, user_id: UUID) -> set[UUID]: ...
+    async def grants(self, org_id: UUID) -> list[FolderGrant]: ...
+    async def add_grant(self, grant: FolderGrant) -> None:
+        """Idempotent: the same folder and department (or person) is one grant."""
+        ...
+
+    async def remove_grant(self, org_id: UUID, grant_id: UUID) -> None: ...
+
+
 class DocumentRepo(Protocol):
     async def create_with_event(self, doc: Document) -> Document:
         """Insert the document and a DOCUMENT_UPLOADED outbox event in one transaction."""
@@ -70,6 +112,7 @@ class DocumentRepo(Protocol):
 
     async def get(self, document_id: UUID) -> Document | None: ...
     async def list_by_group(self, group_id: UUID) -> list[Document]: ...
+    async def list_by_groups(self, group_ids: list[UUID]) -> list[Document]: ...
 
     async def mark_deleting_with_event(self, document_id: UUID) -> bool:
         """Set status to deleting and add a DOCUMENT_DELETING event in one transaction."""
@@ -93,6 +136,7 @@ class DocumentRepo(Protocol):
     async def set_status(
         self, document_id: UUID, status: DocumentStatus, error: str | None = None
     ) -> None: ...
+    async def set_index_report(self, document_id: UUID, report: dict[str, Any]) -> None: ...
     async def purge(self, document_id: UUID) -> None:
         """Remove the row after Qdrant points and the stored file are gone."""
         ...
@@ -142,8 +186,8 @@ class DocumentEmbeddingRepo(Protocol):
 class OutboxRepo(Protocol):
     """Work list polled by the in-process worker. No external queue."""
 
-    async def claim(self, limit: int) -> list[OutboxEvent]:
-        """Lock due events (SKIP LOCKED in Postgres) and bump attempts."""
+    async def claim(self, limit: int, types: Sequence[OutboxEventType]) -> list[OutboxEvent]:
+        """Lock due events of these types (SKIP LOCKED in Postgres) and bump attempts."""
         ...
 
     async def enqueue(self, type_: OutboxEventType, payload: dict[str, Any]) -> None: ...
@@ -155,11 +199,27 @@ class OutboxRepo(Protocol):
 
 class ChatRepo(Protocol):
     async def create(
-        self, owner_id: UUID, group_id: UUID, title: str, agent_config_id: UUID | None
-    ) -> Chat: ...
+        self,
+        owner_id: UUID,
+        group_id: UUID | None,
+        title: str,
+        agent_config_id: UUID | None,
+        org_id: UUID | None = None,
+    ) -> Chat:
+        """With a folder, or (group_id None) with everything readable in org_id."""
+        ...
+
     async def get(self, owner_id: UUID, chat_id: UUID) -> Chat | None: ...
     async def list_by_group(self, owner_id: UUID, group_id: UUID) -> list[Chat]:
         """Newest activity first."""
+        ...
+
+    async def list_by_org(self, owner_id: UUID, org_id: UUID) -> list[Chat]:
+        """The owner's chats over the whole workspace, newest activity first."""
+        ...
+
+    async def add_used_groups(self, owner_id: UUID, chat_id: UUID, group_ids: list[UUID]) -> None:
+        """Remembers folders whose text was shown to the model in this chat."""
         ...
 
     async def update(

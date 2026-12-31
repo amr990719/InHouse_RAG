@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MessageOut } from "./generated";
-import { applyEvent, toView, type ChatMessageView } from "./chat";
+import { applyEvent, sourcePlace, toView, type ChatMessageView } from "./chat";
 
 const start: ChatMessageView = { role: "assistant", text: "", sources: [], pending: true };
 
@@ -47,5 +47,16 @@ describe("toView", () => {
       text: "Hi",
       pending: false,
     });
+  });
+});
+
+describe("sourcePlace", () => {
+  const base = { index: 1, document_id: "d", filename: "report.md", snippet: "" };
+  it("names the folder, the nearest headings and the pages", () => {
+    const heading = "Report 2024 > Q3 > Expenses";
+    expect(sourcePlace({ ...base, folder: "Finance", heading, page: 3, page_to: 4 })).toBe(
+      "Finance · Q3 > Expenses · Pages 3 to 4",
+    );
+    expect(sourcePlace({ ...base, page: null })).toBe("");
   });
 });

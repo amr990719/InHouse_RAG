@@ -19,7 +19,7 @@ export default function LibraryPage() {
       <PageHeader
         eyebrow="Knowledge base"
         title="Library"
-        description="Your note groups and every document in them. Chat answers come only from these files."
+        description="Your folders and every document in them. Chat answers come only from these files."
       />
       {isError && <Notice tone="error">Could not load your library.</Notice>}
       {isLoading && (
@@ -43,8 +43,8 @@ export default function LibraryPage() {
           ) : (
             <EmptyState
               icon="folder_open"
-              title="No note groups yet"
-              text="Create a group to start adding documents."
+              title="No folders yet"
+              text="Create a folder to start adding documents."
             />
           )}
         </div>

@@ -7,6 +7,11 @@ export interface ChatSource {
   document_id: string;
   filename: string;
   page: number | null;
+  /** Last page, when the excerpt runs over a page break. */
+  page_to?: number | null;
+  heading?: string;
+  /** Folder name, only in a chat over several folders. */
+  folder?: string;
   snippet: string;
 }
 
@@ -17,6 +22,18 @@ export type ChatEvent =
   | { type: "notice"; text: string }
   | { type: "error"; detail: string; code?: string }
   | { type: "done" };
+
+/** Where an excerpt stands, e.g. "HR · Leave > Annual leave · Pages 3 to 4". */
+export function sourcePlace(s: ChatSource): string {
+  const pages = !s.page
+    ? ""
+    : s.page_to && s.page_to !== s.page
+      ? `Pages ${s.page} to ${s.page_to}`
+      : `Page ${s.page}`;
+  // "Report 2024 > Q3 > Expenses": the last two levels say where it is, the file name is above.
+  const section = (s.heading ?? "").split(" > ").slice(-2).join(" > ");
+  return [s.folder, section, pages].filter(Boolean).join(" · ");
+}
 
 /** A message as the screens show it. `pending` is true while the model is still working. */
 export interface ChatMessageView {

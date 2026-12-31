@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
-import { builtInModel, modelLabel, type AgentOut } from "@inhouse/api-client";
+import { defaultModel, hostedModels, modelLabel, type AgentOut } from "@inhouse/api-client";
 import { colors } from "@inhouse/ui-tokens";
 import { Icon, card, font } from "../ui";
 
-/** The model chip in the message box. The built-in local model is the default and needs no key. */
+/** The model chip in the message box. The platform's hosted model is the default when there is one,
+ * else the built-in local model; neither needs a user key. */
 export function ModelPicker({
   agents,
   value,
@@ -17,9 +18,9 @@ export function ModelPicker({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const builtIn = builtInModel(agents);
+  const fallback = defaultModel(agents);
   const external = agents.filter((a) => !a.is_platform && !a.egress_blocked);
-  const current = agents.find((a) => a.id === value && !a.egress_blocked) ?? builtIn;
+  const current = agents.find((a) => a.id === value && !a.egress_blocked) ?? fallback;
 
   return (
     <>
@@ -58,6 +59,7 @@ export function ModelPicker({
         visible={open}
         onClose={() => setOpen(false)}
         builtIns={agents.filter((a) => a.is_platform && a.kind === "local")}
+        hosted={hostedModels(agents)}
         external={external}
         selectedId={current?.id ?? null}
         onPick={(id) => {
@@ -73,6 +75,7 @@ function ModelSheet({
   visible,
   onClose,
   builtIns,
+  hosted,
   external,
   selectedId,
   onPick,
@@ -80,6 +83,7 @@ function ModelSheet({
   visible: boolean;
   onClose: () => void;
   builtIns: AgentOut[];
+  hosted: AgentOut[];
   external: AgentOut[];
   selectedId: string | null;
   onPick: (id: string) => void;
@@ -163,6 +167,8 @@ function ModelSheet({
           <ScrollView keyboardShouldPersistTaps="handled">
             <Text style={label}>Built-in · free, runs locally</Text>
             {builtIns.map(row)}
+            {hosted.length > 0 && <Text style={label}>Platform · paid in credits</Text>}
+            {hosted.map(row)}
             {external.length > 0 && <Text style={label}>Your external models</Text>}
             {external.map(row)}
             <Text

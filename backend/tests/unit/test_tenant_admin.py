@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.adapters.memory.vector_store import MemoryVectorStore
 from app.adapters.tenancy.bound import BoundVectors
-from app.agents.errors import AgentNotFoundError
+from app.agents.errors import AgentEgressBlockedError, AgentNotFoundError
 from app.api.errors import register_error_handlers
 from app.api.v1 import admin, auth, data_source, tenant_settings
 from app.container import Container, build_container
@@ -242,6 +242,24 @@ def test_egress_policy_filters_third_party_agents(world) -> None:  # type: ignor
     assert asyncio.run(c.registry.blocked_ids(user)) == set()
     asyncio.run(c.tenants.set_egress_policy(org, "any"))
     assert pick(byok.id) == byok.id
+
+
+def test_egress_policy_also_covers_chats_without_a_folder(world, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    _, c, login = world
+    login("o@acme.io")
+    org = _company(c, "o@acme.io")
+    user = asyncio.run(c.users.get_by_email("o@acme.io")).id  # type: ignore[union-attr]
+    hosted = _agent(None, AgentKind.MANAGED, user)
+    local = c.registry.platform_configs()[0]
+    monkeypatch.setattr(c.registry, "platform_configs", lambda: [hosted, local])
+
+    def pick(org_id: UUID | None) -> UUID:
+        return asyncio.run(c.registry._pick(user, None, hosted.id, org_id)).id  # noqa: SLF001
+
+    with pytest.raises(AgentEgressBlockedError):  # platform_only: the text stays here
+        pick(org)
+    asyncio.run(c.tenants.set_egress_policy(org, "any"))
+    assert pick(org) == hosted.id
 
 
 def test_default_agent_validated_and_used(world) -> None:  # type: ignore[no-untyped-def]

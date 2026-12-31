@@ -52,10 +52,28 @@ def make_chat_model(
             return ChatGoogleGenerativeAI(model=model, google_api_key=key, **extra)
         case "mistral":
             return ChatMistralAI(model=model, api_key=key, **extra)  # type: ignore[arg-type,call-arg]
+        case "bedrock":
+            # Amazon Bedrock, Converse API. Signs in with the server's AWS credential chain, so
+            # no api_key. Always cap the output: unset, Bedrock reserves the model's maximum quota.
+            from langchain_aws import ChatBedrockConverse
+
+            from app.adapters.agents.bedrock import control_client, runtime_client
+
+            region = params.get("region") or None
+            return ChatBedrockConverse(
+                model=model,
+                region_name=region,
+                client=runtime_client(region),
+                bedrock_client=control_client(region),
+                max_tokens=int(params.get("max_tokens", 4096)),
+                **extra,
+            )
         case "ollama":
             num_ctx = params.get("num_ctx", 8192)  # Ollama defaults to a much smaller window
             # Greedy by default: Ollama's sampling (0.8) makes small models misquote text.
             extra.setdefault("temperature", 0)
+            # A small model can repeat itself without end; Ollama sets no limit of its own.
+            extra.setdefault("num_predict", 2048)
             return ChatOllama(model=model, base_url=base_url, num_ctx=num_ctx, **extra)
         case _:
             raise AgentValidationError(f"Unsupported provider: {provider}")

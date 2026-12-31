@@ -1,7 +1,10 @@
 # inhouse
 
-An AI study app. You upload your own documents into **note groups**, then chat with them: answers come
-from your files and show the **file and page** they were taken from. It runs on the web and on mobile.
+A document chat for companies that runs on their own machine. Documents live in **folders**; everyone chats only
+with the folders they were given access to, plus private folders of their own. Answers come from those files and
+show the **file and page** they were taken from. It runs on the web and on mobile.
+
+**See it in five minutes, without a database:** the demo company in [section 3](#demo-company).
 
 ## Contents
 
@@ -20,19 +23,23 @@ from your files and show the **file and page** they were taken from. It runs on 
 
 ## 1. What it does
 
-- **Library:** create note groups and upload PDF, `.txt` or `.md` files (up to 20 MB). On the web you can
-  drag and drop files. Each file shows a status: Queued, Indexing, Ready or Failed.
-- **Chat with your documents:** ask questions and get a streamed answer with sources (file and page).
-  Answers only use the selected group's documents. You can keep many separate chats per group, and delete
-  them.
+- **Library:** create folders and upload PDF, Word (`.docx`), `.csv`, `.txt` or `.md` files (up to 20 MB). On the
+  web you can drag and drop files. Each file shows a status: Queued, Indexing, Ready or Failed.
+- **Chat with your documents:** ask questions and get a streamed answer with sources (file and page), over one
+  folder or over every folder you may read. You can keep many separate chats, and delete them.
+- **Chunking agent:** nobody sets chunk sizes. Each file is split by its structure, then an agent tests the split
+  with questions it writes itself and changes it only when a second set of questions confirms the change. The
+  library shows how each file was split, why, and what was measured.
 - **Models:** the **built-in local model** (open source, runs through Ollama, no API key) is the default.
   You can add your own key for **Claude, ChatGPT, Gemini or Grok** and pick that model in the message box.
   A wrong, revoked or out-of-quota key shows up as a clear error in the chat.
-- **Teams:** create a company organization, add normal users by email within the seat limit.
-  Everyone in the company reads all folders and chats over them; only admins (set by platform operators)
-  manage folders, documents, models and settings. Chats stay private to their author.
-- **Safety:** your data is private to your account. Guardrails check each question before it reaches a
-  model, and the app only sends the model excerpts from your own files.
+- **Access:** a company admin puts people into departments, fills the folders and grants each folder to
+  departments or single people (Settings > Access, with a "check access" view that explains every decision).
+  Admins set things up and do not chat. Members can also keep private folders nobody else sees. Chats stay
+  private to their author.
+- **Safety:** the model only ever receives text the person may read, so no trick question can reach another
+  department's files. Guardrails check each question before it reaches a model; `app.cli guard-lab` tests which
+  extra check works best with your model.
 
 Answers are written by a background task, so you can leave a chat while the model is still answering and
 come back later (or press Stop to keep the partial text). Web and mobile (Expo / React Native) have the same
@@ -109,7 +116,7 @@ flowchart LR
 | [uv](https://docs.astral.sh/uv/) | recent | Python environment (installs Python 3.12+ for you) |
 | [Node.js](https://nodejs.org/) | 22 | Web and mobile apps |
 | [pnpm](https://pnpm.io/installation) | 9 | Frontend workspace |
-| A [Supabase](https://supabase.com/) project | free tier is fine | Database, auth, storage |
+| [Supabase](https://supabase.com/) | local stack in Docker, or a hosted project | Database, auth, storage |
 | Xcode or Android Studio | optional | Only to run the mobile app in a simulator |
 
 Docker Desktop needs enough memory for the local models: the defaults are `llama3.1:8b` (chat) and
@@ -154,7 +161,7 @@ uv run python -m app.cli apply-schema      # safe to run again at any time
 
 ```bash
 cd backend
-uv run uvicorn app.main:app --reload
+uv run python -m app.dev
 ```
 
 Check it: `curl localhost:8000/api/v1/health` should print `{"status":"ok", ...}`. The document-indexing
@@ -178,8 +185,23 @@ pnpm --filter @inhouse/mobile start        # then press "i" for the iOS simulato
 The simulator reaches the backend at `localhost:8000`. For an Android emulator or a real phone, see
 `EXPO_PUBLIC_API_URL` in [section 4](#4-environment-variables).
 
-**7. Try it.** Open http://localhost:3000, create an account, create a note group in **Library**, drop in a
+**7. Try it.** Open http://localhost:3000, create an account, create a folder in **Library**, drop in a
 PDF, wait for **Ready**, then open **Chat**.
+
+### Demo company
+
+A company with departments, seven folders and 14 documents in English, German and Arabic. It needs only Ollama: the
+database, files and search index live in the process (saved in `backend/.demo/`), so your real data is not touched.
+
+```bash
+ollama pull qwen3:4b-instruct && ollama pull qwen3-embedding:0.6b   # once
+cd backend && uv run python -m app.demo                             # --fresh starts over
+cd frontend/apps/web && pnpm dev                                    # second terminal, then http://localhost:3000
+```
+
+The first command prints the accounts (an admin, one person per department, a newcomer without a department and the
+operator). Sign in as two different people and ask both the same question. The files are in `demo/documents/`;
+[demo/README.md](demo/README.md) lists where each one comes from.
 
 > **Running the backend in Docker instead.** `docker compose --profile local-llm up -d` starts Qdrant,
 > Ollama, the model download and the backend container together. The container reads `.env` and talks to
@@ -194,7 +216,7 @@ The backend reads **`.env` in the repository root** (or in `backend/`). Only the
 
 | Variable | What it is for |
 |---|---|
-| `SUPABASE_URL` | Your project URL, `https://<project-ref>.supabase.co`. |
+| `SUPABASE_URL` | `http://127.0.0.1:54321` for the local stack, or your project URL, `https://<project-ref>.supabase.co`. |
 | `SUPABASE_PUBLISHABLE_KEY` | Public ("anon") API key. Used for user sign-in and in tests. |
 | `SUPABASE_SECRET_KEY` | Secret ("service role") API key. The backend uses it for all data access. **Never expose it to a client.** |
 | `SUPABASE_DB_URL` | Postgres connection string. Only used by `apply-schema` to create the tables. |
@@ -224,6 +246,9 @@ The backend reads **`.env` in the repository root** (or in `backend/`). Only the
 | `PLATFORM_LOCAL_MODEL` | `llama3.1:8b` | The built-in chat model every user gets. It must be pulled in Ollama. |
 | `RETRIEVAL_LIMIT` | `12` | How many chunks chat fetches when a group is too big to send whole. |
 | `RETRIEVAL_MAX_CHARS` | `16000` | Budget for document text sent to the model per question. |
+| `AUTOPILOT_MODEL` | `local` | Model that writes the chunking agent's test questions and grades answers: `local`, `managed` (only for companies that allow it) or `off`. |
+| `AUTOPILOT_QUESTIONS`, `AUTOPILOT_MAX_SECONDS` | `24`, `240` | Test size and time limit per document. |
+| `GUARD_MODEL_CHECK` | `off` | A model also checks each question: `off`, `short` or `examples`. `app.cli guard-lab` finds the best one. |
 | `ANSWER_SOURCES` | `false` | Number the excerpts, let the model cite `[n]` and send a sources list. |
 | `MANAGED_PROVIDER`, `MANAGED_MODEL`, `MANAGED_API_KEY` | empty | Optional platform-provided hosted model. Only offered if all three are set. |
 | `MANAGED_CREDITS_PER_1K_TOKENS` | `1.0` | Credits charged per 1,000 tokens for that managed model. Local and user-key models are free. |
@@ -254,7 +279,46 @@ their variable names appear anywhere under `frontend/`.
 
 ### Supabase (database, auth, storage)
 
-1. Create a project at supabase.com.
+Use **one** of the two options below. The code is the same: only the four `SUPABASE_*` values in `.env` differ.
+
+#### Option A: local (everything stays on your machine)
+
+The Supabase CLI runs Postgres, the REST API, Auth and Storage in Docker. The configuration is in
+[`supabase/config.jsonc`](supabase/config.jsonc); services the app does not use are switched off.
+
+```bash
+# from the repository root
+npx supabase@3.8.0 start            # first run downloads the images
+npx supabase@3.8.0 status -o env    # prints the URL and keys
+```
+
+The ports (54321-54324) listen on every network interface and the local keys and password are public defaults, so
+the firewall is what keeps other devices out. Do not allow Docker through it on a shared network.
+
+Put these in `.env`, then create the tables:
+
+| `.env` | Value from `status -o env` |
+|---|---|
+| `SUPABASE_URL` | `API_URL` (`http://127.0.0.1:54321`) |
+| `SUPABASE_PUBLISHABLE_KEY` | `PUBLISHABLE_KEY` |
+| `SUPABASE_SECRET_KEY` | `SECRET_KEY` |
+| `SUPABASE_DB_URL` | `DB_URL` |
+| `SUPABASE_URL_IN_DOCKER` | `http://host.docker.internal:54321`, only used when the backend runs in Docker Desktop |
+
+```bash
+cd backend && uv run python -m app.cli apply-schema
+```
+
+- Tables, users and files: http://127.0.0.1:54323 (Studio). Invitation emails are not sent, they land in
+  http://127.0.0.1:54324.
+- `npx supabase@3.8.0 stop` stops it and **keeps** the data (in Docker volumes). `stop --no-backup` and `db reset`
+  **delete** it.
+- Back up: `npx supabase@3.8.0 db dump --local --data-only -f backup.sql` (uploaded files are not included).
+- For development only. Production still uses a hosted project (`docs/deployment.md`).
+
+#### Option B: hosted project
+
+1. Create a project at supabase.com. Free projects are paused after a period without use.
 2. In **Project Settings → API Keys**, copy the project URL, the **publishable** key and the **secret**
    key into `.env`.
 3. Press **Connect** and copy the Postgres connection string into `SUPABASE_DB_URL`. Use the **Session
@@ -322,9 +386,10 @@ It then starts the **outbox worker** in the background. If the settings are inco
 serves `/health` and logs `container not configured`.
 
 **Organizations and access.** Every account is an organization: a workspace of its own, or a company
-(created by operators only, `POST /admin/tenants`). Groups are the folders. Two roles: `admin` (set only by operators) reads and writes everything in the workspace; a `member` reads
-all folders and chats over them. Every route that touches
-a folder, document or chat goes through `AccessService` (`services/access.py`): no access gives 404, too low
+(created by operators only, `POST /admin/tenants`). Groups are the folders. Two roles: `admin` (set only by operators)
+manages all shared folders and does not chat; a `member` reads the folders open to the company or granted to them or
+their department, and writes in their own private folders. Every route that touches a folder, document or chat goes
+through `AccessService` (`services/access.py`), whose `decide()` is the only rule set: no access gives 404, too low
 a level gives 403.
 
 **Sign-in.**
@@ -367,9 +432,10 @@ flowchart TD
   message is saved as `generating`, its text is updated about once a second, and a client that comes back
   polls `GET /chats/{id}` until it is `done`. `POST /chats/{id}/stop` stops it and keeps the partial text.
   Only one answer runs per chat (409 otherwise).
-- **Which text:** if the whole note group fits in the model's budget, all of it is sent in page order (so
+- **Which text:** if the whole folder fits in the model's budget, all of it is sent in page order (so
   questions like "summarize this" work). Otherwise the best-matching chunks are sent
-  (`select_context` in `workflows/chat.py`).
+  (`select_context` in `workflows/chat.py`), ranked by meaning and by keywords (`rag/rank.py`). A chat over all
+  folders works out the readable folders again for every message.
 - **Sources:** only the excerpts the answer cites are returned.
 - **Errors:** a bad key, revoked key, quota or rate limit is classified in `agents/errors.py` and sent as
   an `error` event with a clear message. It is saved in the chat so it is still there when you reopen it.
@@ -423,15 +489,22 @@ sequenceDiagram
 | Step | What happens | Code |
 |---|---|---|
 | 1. Request | Accepts the multipart upload and reads at most the size limit. Decodes the file name (the mobile app percent-encodes it). | [`backend/app/api/v1/documents.py`](backend/app/api/v1/documents.py) |
-| 2. Validate and store | Checks the group belongs to you, the file type (`.pdf`, `.txt`, `.md`), that it is not empty or too large. Saves the file at `<owner>/<group>/<document>/original.<ext>`. | [`services/documents.py`](backend/app/services/documents.py), [`adapters/supabase/storage.py`](backend/app/adapters/supabase/storage.py) |
+| 2. Validate and store | Checks the group belongs to you, the file type (`.pdf`, `.docx`, `.csv`, `.txt`, `.md`), that it is not empty or too large. Saves the file at `<owner>/<group>/<document>/original.<ext>`. | [`services/documents.py`](backend/app/services/documents.py), [`adapters/supabase/storage.py`](backend/app/adapters/supabase/storage.py) |
 | 3. Record and queue | One SQL function inserts the document row and the outbox event atomically. The response returns right away with status `uploaded`. | [`adapters/supabase/repositories.py`](backend/app/adapters/supabase/repositories.py), `create_document_with_event` in [`schema.sql`](backend/app/adapters/supabase/schema.sql) |
 | 4. Pick up | The worker claims due events and leases them for 5 minutes so two backend instances never take the same one. The worker is started in `main.py`. | [`workers/outbox.py`](backend/app/workers/outbox.py), `claim_outbox_events` in `schema.sql` |
 | 5. Parse | Reads the text page by page. PDFs use `pypdf`. Files with no text (scans) fail with a clear message. | [`rag/parse.py`](backend/app/rag/parse.py) |
 | 5b. Structure | For multi-page documents the local model reads the pages in groups and labels each as cover, section opener, table of contents or content, with a section number and title. These go into every chunk's metadata and the chat shows excerpts under section headers. About 40 s per 6 pages on CPU; a failed group only loses its structure. | [`rag/structure.py`](backend/app/rag/structure.py) |
-| 6. Chunk | Splits each page into pieces of about 1,000 characters with 150 characters of overlap, preferring paragraph, sentence or word boundaries. | [`rag/chunk.py`](backend/app/rag/chunk.py) |
+| 6. Chunk | Picks a recipe from the file's structure: one piece per table row, by heading, by page, or running text. Every piece says which document and heading it belongs to. | [`rag/recipes.py`](backend/app/rag/recipes.py), [`rag/autopilot.py`](backend/app/rag/autopilot.py) |
 | 7. Embed | Turns the chunks into vectors with the embedding model (`qwen3-embedding:8b` through Ollama), 32 at a time. | [`rag/ingest.py`](backend/app/rag/ingest.py), [`adapters/agents/embeddings.py`](backend/app/adapters/agents/embeddings.py) |
 | 8. Store vectors | Upserts each chunk into Qdrant with a stable ID (so a retry overwrites instead of duplicating), plus owner, group, document, page and file name. | [`adapters/qdrant/vector_store.py`](backend/app/adapters/qdrant/vector_store.py) |
 | 9. Finish | Sets the document to `indexed`. If you deleted it meanwhile, the new vectors are removed again. Unreadable files become `failed` with a reason. Temporary errors retry with backoff (5 attempts), then fail. | `document_uploaded_handler` in [`workers/outbox.py`](backend/app/workers/outbox.py) |
+
+After that a second event, `document.tune`, starts the **chunking agent** in a worker loop of its own, so uploads never
+wait for it. The file can already be used. The agent writes questions whose answers are word for word in the document
+(single facts, and whole rules or lists), throws away those with a second right answer elsewhere in the document,
+searches with the rest as the chat does, looks at what was missed and why, and tries other recipes. A new recipe replaces the
+old one only when it wins clearly, also on questions kept aside. The result is one of three: *improved*, *kept* (nothing tried was clearly
+better) or *rule* (not tested, with the reason).
 
 Deleting a document or group follows the same pattern: the API marks it `deleting` and queues an event, and
 the worker removes the Qdrant points, the stored file and finally the database row
@@ -541,10 +614,11 @@ bash scripts/check-no-frontend-data-access.sh
 
 ## 11. Known limitations
 
-- Scanned PDFs, tables and other file types are not supported (no OCR).
+- Scanned PDFs, tables inside PDFs, Excel and PowerPoint files are not supported (no OCR).
 - Answer quality depends on the model. The default local model (`llama3.1:8b`) is weaker than hosted ones on
   long summaries; your own provider key helps. On a Mac, Docker runs Ollama on the CPU, so answers are slow.
-- Search is vector-only. Hybrid (keyword + vector) search and a multi-step retrieval loop are not built.
+- Keywords rank the best 200 pieces of the vector search again; there is no keyword index in Qdrant yet. In a folder with
+  many more pieces, a rare word may not be among those 200.
 - Changing the embedding model needs `app.cli reindex`; the old Qdrant collection is not deleted automatically.
 - Stopping a chat answer only reaches the backend instance that started it.
 - Deleting a *user account* does not yet remove that user's vectors, files and rows. Deleting documents and

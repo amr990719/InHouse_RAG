@@ -16,14 +16,14 @@ export function UsageSummary() {
   const { org } = useWorkspace();
   const { data: plan, refetch } = useGetPlanQuery(
     { orgId: org?.id ?? "" },
-    { skip: !org, pollingInterval: 60_000 },
+    { skip: org?.role !== "admin", pollingInterval: 60_000 },
   );
   // Latest finished mutation anywhere: counts may have changed, so refresh.
   const lastMutation = useAppSelector((s) =>
     Math.max(0, ...Object.values(s.api.mutations).map((m) => m?.fulfilledTimeStamp ?? 0)),
   );
   useEffect(() => {
-    if (lastMutation && org) void refetch();
+    if (lastMutation && org?.role === "admin") void refetch();
   }, [lastMutation]);
   const [open, setOpen] = useState(false);
 

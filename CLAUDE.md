@@ -8,9 +8,14 @@ bootstrap prompt.
 
 ## Run it
 
-- Config: `cp .env.example .env`, fill Supabase values (hosted dev project; URL and keys go only in the backend env).
+- Config: `cp .env.example .env`, fill Supabase values (local stack or hosted dev project; URL and keys go only in the backend env).
+- Local Supabase (Docker, config in `supabase/config.jsonc`, data kept in volumes): `npx supabase@3.8.0 start`,
+  stop with `npx supabase@3.8.0 stop` (never `--no-backup` or `db reset`: they delete the data). Default keys on all interfaces: keep the firewall closed (README section 5).
+  Studio :54323, invitation mailbox :54324. The schema still comes only from `apply-schema`, not from `supabase/migrations`.
 - Stack: `docker compose up` (add `--profile local-llm` for Ollama). API at `http://localhost:8000/api/v1/health`.
-- Backend: `cd backend && uv sync && uv run uvicorn app.main:app --reload`
+- Backend: `cd backend && uv sync && uv run python -m app.dev` (auto-reload; `uvicorn --reload` can hang on Windows, see `app/dev.py`). Restart it after an `.env` change.
+- Demo company, no database needed: `cd backend && uv run python -m app.demo` (memory adapters, local Ollama, state in
+  `backend/.demo/`, `--fresh` starts over; documents in `demo/documents/<folder>/`). Then start the web app.
 - Backend checks: `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports && uv run pytest`
 - Integration tests (real Supabase dev project with schema applied, Email confirmation OFF, plus Qdrant):
   `docker compose up -d qdrant && cd backend && uv run pytest -m integration`
@@ -74,6 +79,10 @@ Schema change log:
 - Group embedding models: `groups.embedding_models text[]` (null = company default) and `document_embeddings` (document, group, model key, status pending|indexed|failed; RLS, no grants). One-off for old data: `uv run python -m app.cli backfill-embeddings`.
 - Company embedding models: `embedding_models` (RLS, no policies; org_id, provider openai|google|custom, model, dimensions,
   base_url, encrypted key, key_last4, `key` = `{slug}__{dims}` unique per org; max 10 per company).
+- Departments and folder access (additive): `departments`, `department_members`, `folder_grants` (composite foreign keys keep
+  all three inside one company; RLS, no policies, no grants), `groups.visibility` (company|restricted|private, existing folders stay
+  `company`) and `groups.private_to`; `chats.group_id` nullable with `chats.org_id` (a chat over every readable folder) and
+  `chats.used_group_ids`; `documents.index_report jsonb`; `claim_outbox_events` got `p_types` (the old two-argument function is dropped).
 
 ## Billing (manual)
 
@@ -91,7 +100,11 @@ Schema change log:
 
 ## Agent and consistency rules
 
-- Guardrails always run on our side before and after the model call, for every agent kind.
+- Guardrails always run on our side before and after the model call, for every agent kind: rules first (`guardrails/input.py`),
+  then, when `GUARD_MODEL_CHECK` is set, a local model reads the question (`guardrails/model.py`; fails open after 15 s, because
+  access control, not the guardrail, is what protects documents).
+- `uv run python -m app.cli guard-lab` picks the wording for your model: it attacks the assistant with known and newly written
+  jailbreaks and with honest questions that look like attacks, and writes `guard-lab.json`. Run it after changing the chat model.
 - Embedding models are chosen per note group (see Library and chat), not per chat.
 - Credit policy lives in `agents/policy.py` as config. Default: managed uses credits, local and BYOK do not.
 - No queue and no Redis. DB and Qdrant can drift: document states `uploaded -> processing -> indexed | failed -> deleting -> deleted`;
@@ -122,7 +135,7 @@ Schema change log:
 ## Library and chat
 
 - Upload: `POST /groups/{id}/documents` stores the file and writes a `document.uploaded` outbox event
-  (one RPC). The in-process worker then parses (`rag/parse.py`: text PDFs, .txt, .md), chunks, embeds and
+  (one RPC). The in-process worker then parses (`rag/parse.py`, `rag/blocks.py`: text PDFs, .docx, .csv, .txt, .md), chunks, embeds and
   upserts to the vector store; the document goes `uploaded -> processing -> indexed | failed`. Unreadable
   files fail once with a reason; temporary errors (e.g. embedding server down) retry, then fail.
 - Structure: while a multi-page document is indexed, the platform's local model reads its pages in groups
@@ -131,7 +144,20 @@ Schema change log:
   excerpts under "=== Section 2 of 5: Title ===" headers plus a numbered section list. No code decides what a
   heading is. It costs about 40 s per 6 pages on CPU (background worker), and a failed group only loses its structure.
   Re-run `app.cli reindex` after changing the prompt.
-- Chats are stored (`chats`, `chat_messages`): any number per note group, each independent. API:
+- Chunking agent (`rag/autopilot.py`): nobody sets a chunk size. A file is split at once by a recipe chosen from its structure
+  (`rag/recipes.py`: row, heading, page or running text; every piece carries "document > heading"), so it is searchable right
+  away. A second event (`document.tune`) then lets a local model write questions with word-for-word answers, searches with them,
+  (two of three attempts need a whole rule or list, because single facts are found with any split; a reviewer drops questions with
+  a second right answer), finds out why answers were missed, tries other recipes and switches only when one wins clearly (sign test) and also on questions kept aside.
+  The result is `documents.index_report` with a status: `improved`, `kept` (nothing tried was clearly better) or `rule` (not
+  tested, with the reason). `GET /documents/{id}/index-report`; the library shows it. Settings: `AUTOPILOT_*`.
+- Two worker loops (`workers/run.py`): uploads and deletes, and one for the chunking agent, so an upload never waits for a test.
+- Ranking (`rag/rank.py`): vectors and keywords (BM25) merged with RRF. A keyword match counts by the share of the question it
+  covers, so one shared word in a question asked in another language does not push good passages down. Table rows
+  (`metadata.row`) that match only a part of what another row matches are left out (`outdone`): small models mix up people
+  with similar names. Documents indexed before this need `app.cli reindex` to get the mark.
+- Chats are stored (`chats`, `chat_messages`): any number per folder, plus chats over all folders the user may read
+  (`GET/POST /orgs/{id}/chats`; the list of folders is worked out on the server for every message). API:
   `GET/POST /groups/{id}/chats`, `GET/PATCH/DELETE /chats/{id}`, `POST /chats/{id}/messages` (SSE).
   A message is saved with its answer and cited sources, or the provider error. The first message names
   the chat. Deleting a group deletes its chats. The old stateless `/chat` endpoint is gone.
@@ -144,8 +170,9 @@ Schema change log:
   `code`), `done`. The graph is in `workflows/chat.py` (input guardrail, resolve agent, retrieve, generate,
   output guardrail). Small groups are sent whole in page order; large ones use the best matches
   (`RETRIEVAL_LIMIT`, `RETRIEVAL_MAX_CHARS`). Retrieval is always filtered by owner and group.
-- Model choice: each message can carry `agent_id`; the chat remembers it. The apps default to the built-in
-  local model (`PLATFORM_LOCAL_MODEL`), which needs no key. External models are BYOK: Claude (`anthropic`),
+- Model choice: each message can carry `agent_id`; the chat remembers it. The apps default to the platform's
+  hosted model when one is set (`MANAGED_*`, e.g. Bedrock; listed under "Platform · paid in credits", `hostedModels`
+  in `@inhouse/api-client`), else to the built-in local model (`PLATFORM_LOCAL_MODEL`); neither needs a user key. External models are BYOK: Claude (`anthropic`),
   ChatGPT (`openai`), Gemini (`google`), Grok (`xai`, OpenAI protocol). The apps show only these four
   (`EXTERNAL_PROVIDERS` in `@inhouse/api-client`); the backend also accepts `mistral` and `openrouter`.
   Keys are saved without a test call. A bad key shows up as an error in the chat.
@@ -198,6 +225,11 @@ Schema change log:
   switch lives in `adapters/agents/models.py`. Provider exceptions are mapped in `agents/errors.py`
   (use `with agent_errors():` around model calls). Token usage: `agents/usage.py`; credits: `agents/policy.py`.
 - Platform agents come from env (local Ollama always, managed if `MANAGED_*` are set), not DB rows.
+- Amazon Bedrock is a platform-only provider (`MANAGED_PROVIDER=bedrock`, `EMBEDDING_PROVIDER=bedrock`, `AWS_REGION`),
+  never a user BYOK choice. It signs in with the platform's Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`,
+  process-wide, never a customer's key) or, without one, the AWS credential chain (`aws login` locally, env keys in containers).
+  Clients come from `adapters/agents/bedrock.py`, so credentials are checked per call, not at startup. Output is always
+  capped (`BEDROCK_MAX_TOKENS`). AWS errors are mapped by error code in `agents/errors.py`.
 - A cheaper model per task: `params = {"task_models": {"router": "<model>"}}` on an agent config.
 - Add a provider: add it to `BYOK_PROVIDERS` (domain) and a `case` in `adapters/agents/models.py`.
 
@@ -216,9 +248,16 @@ Schema change log:
   `DELETE /admin/tenants/{id}/admins/{user_id}` (never the last one); all audited. A self-signup user is `admin` of
   their own workspace. A company admin adds and removes normal users only (`POST/DELETE /orgs/{id}/members`, seat
   limit 402); any attempt to grant or touch the admin role gives 403 `admin_role_operator_only`.
-- Documents are shared by the whole company: every member lists and reads all folders and documents and chats over
-  them; only admins create, rename and delete folders and upload and delete documents (`Level.READ` vs `WRITE`).
-  There is no per-folder access. `GET /me` and `GET /orgs` return `role` (`admin|member`) and `can_write`.
+- Folder access: a folder is `company` (every member reads it), `restricted` (only the departments and people it was granted to)
+  or `private` (one member's own: only they see it, not even the admins, who get totals only). A department is a set of people.
+  Grants only add access; there is no "deny". `decide()` in `services/access.py` is the only rule set: routes, chat retrieval
+  and the admin's "Check access" page all call it. Admins manage company and restricted folders; members read, and write only in
+  their private folders. New folders are `restricted` until the admin opens them. Admin API: `/orgs/{id}/departments`,
+  `/orgs/{id}/folder-access`, `/orgs/{id}/access-check/{user_id}`; web: Settings > Access.
+- A company's admins set up and do not chat (403 `admin_no_chat`, `GET /me` `can_chat: false`). The admin of a personal workspace
+  is its only user and chats.
+- A chat is hidden while its owner may no longer read a folder whose text it used (`chats.used_group_ids`).
+  `GET /me` and `GET /orgs` return `role` (`admin|member`) and `can_write`.
 - Admins also own models, settings, billing/plan, payments, subscription requests, data source and the member list.
   Members of a company can use only platform agents and the workspace's org agents; they cannot create agents
   (no personal BYOK in a company; self-signup users keep theirs).

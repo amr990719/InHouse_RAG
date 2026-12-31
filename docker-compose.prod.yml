@@ -72,7 +72,7 @@ services:
     image: vllm/vllm-openai:latest  # pin a tested tag before going live
     profiles: [gpu]
     restart: unless-stopped
-    command: ["--model", "${PLATFORM_GPU_MODEL:?set PLATFORM_GPU_MODEL}", "--api-key", "${VLLM_API_KEY}", "--gpu-memory-utilization", "0.55"]
+    command: ["--model", "${PLATFORM_GPU_MODEL:-}", "--api-key", "${VLLM_API_KEY}", "--gpu-memory-utilization", "0.55"]
     environment: {HF_HUB_OFFLINE: "1"}  # weights come from the volume; this container has no internet anyway
     volumes: [hf_cache:/root/.cache/huggingface]
     ipc: host
@@ -98,6 +98,8 @@ services:
     image: ollama/ollama:latest
     profiles: [cpu]
     restart: unless-stopped
+    # Ollama's model server keeps old prompts in memory (up to 8 GB). Off: it can fill the machine.
+    environment: {LLAMA_ARG_CACHE_RAM: "0"}
     volumes: [ollama_data:/root/.ollama]
     networks: [internal]
 

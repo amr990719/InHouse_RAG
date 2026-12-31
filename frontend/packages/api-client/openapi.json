@@ -503,9 +503,16 @@
             "type": "string"
           },
           "group_id": {
-            "format": "uuid",
-            "title": "Group Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
           },
           "id": {
             "format": "uuid",
@@ -561,9 +568,16 @@
             "type": "string"
           },
           "group_id": {
-            "format": "uuid",
-            "title": "Group Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
           },
           "id": {
             "format": "uuid",
@@ -620,6 +634,68 @@
           }
         },
         "title": "ChatUpdate",
+        "type": "object"
+      },
+      "CheckOut": {
+        "properties": {
+          "can_chat": {
+            "title": "Can Chat",
+            "type": "boolean"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/CheckedFolderOut"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "role",
+          "can_chat",
+          "folders"
+        ],
+        "title": "CheckOut",
+        "type": "object"
+      },
+      "CheckedFolderOut": {
+        "properties": {
+          "group_id": {
+            "format": "uuid",
+            "title": "Group Id",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "none",
+              "read",
+              "write"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonOut"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group_id",
+          "name",
+          "level",
+          "reasons"
+        ],
+        "title": "CheckedFolderOut",
         "type": "object"
       },
       "CollectionOut": {
@@ -795,6 +871,86 @@
         "title": "DefaultAgentIn",
         "type": "object"
       },
+      "DepartmentIn": {
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DepartmentIn",
+        "type": "object"
+      },
+      "DepartmentOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "member_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Member Ids",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "member_ids"
+        ],
+        "title": "DepartmentOut",
+        "type": "object"
+      },
+      "DepartmentUpdate": {
+        "properties": {
+          "member_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 5000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Ids"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "DepartmentUpdate",
+        "type": "object"
+      },
       "DocumentOut": {
         "properties": {
           "content_type": {
@@ -835,6 +991,16 @@
             "title": "Size Bytes",
             "type": "integer"
           },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SplitOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/DocumentStatus"
           }
@@ -847,6 +1013,7 @@
           "size_bytes",
           "status",
           "error",
+          "split",
           "created_at"
         ],
         "title": "DocumentOut",
@@ -929,6 +1096,191 @@
         "title": "EmbeddingOut",
         "type": "object"
       },
+      "ExampleOut": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "boolean"
+          },
+          "now": {
+            "title": "Now",
+            "type": "boolean"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer",
+          "before",
+          "now"
+        ],
+        "title": "ExampleOut",
+        "type": "object"
+      },
+      "FolderAccessIn": {
+        "properties": {
+          "department_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Department Ids",
+            "type": "array"
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "User Ids",
+            "type": "array"
+          },
+          "visibility": {
+            "enum": [
+              "company",
+              "restricted"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visibility"
+        ],
+        "title": "FolderAccessIn",
+        "type": "object"
+      },
+      "FolderAccessOut": {
+        "properties": {
+          "department_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Department Ids",
+            "type": "array"
+          },
+          "documents": {
+            "title": "Documents",
+            "type": "integer"
+          },
+          "group_id": {
+            "format": "uuid",
+            "title": "Group Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "User Ids",
+            "type": "array"
+          },
+          "visibility": {
+            "enum": [
+              "company",
+              "restricted"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "name",
+          "visibility",
+          "department_ids",
+          "user_ids",
+          "documents"
+        ],
+        "title": "FolderAccessOut",
+        "type": "object"
+      },
+      "FoldersAccessOut": {
+        "properties": {
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/FolderAccessOut"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "private": {
+            "$ref": "#/components/schemas/PrivateTotalsOut"
+          }
+        },
+        "required": [
+          "folders",
+          "private"
+        ],
+        "title": "FoldersAccessOut",
+        "type": "object"
+      },
+      "FoundOut": {
+        "properties": {
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "now": {
+            "title": "Now",
+            "type": "integer"
+          },
+          "of": {
+            "title": "Of",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "before",
+          "now",
+          "of"
+        ],
+        "title": "FoundOut",
+        "type": "object"
+      },
+      "GradesOut": {
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "integer"
+          },
+          "correct": {
+            "title": "Correct",
+            "type": "integer"
+          },
+          "grounded": {
+            "title": "Grounded",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "questions",
+          "correct",
+          "complete",
+          "grounded"
+        ],
+        "title": "GradesOut",
+        "type": "object"
+      },
       "GroupCreate": {
         "properties": {
           "description": {
@@ -969,6 +1321,16 @@
               }
             ],
             "title": "Org Id"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1102,6 +1464,9 @@
             "format": "uuid",
             "title": "Org Id",
             "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
           }
         },
         "required": [
@@ -1110,6 +1475,7 @@
           "name",
           "description",
           "my_access",
+          "visibility",
           "created_at"
         ],
         "title": "GroupOut",
@@ -1159,8 +1525,150 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "IndexReportOut": {
+        "description": "What the chunking agent did for one document and what it measured.",
+        "properties": {
+          "answers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/GradesOut"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "before",
+                    "now"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answers"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/ExampleOut"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FoundOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/RecipeOut"
+          },
+          "rows_cut": {
+            "title": "Rows Cut",
+            "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "status": {
+            "enum": [
+              "improved",
+              "kept",
+              "rule"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "testing": {
+            "title": "Testing",
+            "type": "boolean"
+          },
+          "text_kept": {
+            "title": "Text Kept",
+            "type": "number"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/TrialOut"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "status",
+          "testing",
+          "recipe",
+          "reason",
+          "note",
+          "text_kept",
+          "rows_cut",
+          "pieces",
+          "trials",
+          "found",
+          "answers",
+          "examples",
+          "model",
+          "seconds"
+        ],
+        "title": "IndexReportOut",
+        "type": "object"
+      },
       "MeOut": {
         "properties": {
+          "can_chat": {
+            "title": "Can Chat",
+            "type": "boolean"
+          },
           "can_write": {
             "title": "Can Write",
             "type": "boolean"
@@ -1199,7 +1707,8 @@
           "default_org_id",
           "workspace_id",
           "role",
-          "can_write"
+          "can_write",
+          "can_chat"
         ],
         "title": "MeOut",
         "type": "object"
@@ -1881,6 +2390,29 @@
         "title": "PricingOut",
         "type": "object"
       },
+      "PrivateTotalsOut": {
+        "properties": {
+          "documents": {
+            "title": "Documents",
+            "type": "integer"
+          },
+          "folders": {
+            "title": "Folders",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folders",
+          "documents",
+          "size_bytes"
+        ],
+        "title": "PrivateTotalsOut",
+        "type": "object"
+      },
       "QuoteOut": {
         "properties": {
           "currency": {
@@ -1943,6 +2475,65 @@
           }
         },
         "title": "ReasonIn",
+        "type": "object"
+      },
+      "ReasonOut": {
+        "properties": {
+          "department_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "department_id"
+        ],
+        "title": "ReasonOut",
+        "type": "object"
+      },
+      "RecipeOut": {
+        "properties": {
+          "context": {
+            "title": "Context",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "overlap": {
+            "title": "Overlap",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "size",
+          "overlap",
+          "context",
+          "label"
+        ],
+        "title": "RecipeOut",
         "type": "object"
       },
       "RefreshRequest": {
@@ -2098,6 +2689,52 @@
         ],
         "title": "Role",
         "type": "string"
+      },
+      "SplitOut": {
+        "description": "How the document was split, in short. Details: GET /documents/{id}/index-report.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "improved",
+              "kept",
+              "rule"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "testing": {
+            "title": "Testing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "status",
+          "pieces",
+          "testing",
+          "step"
+        ],
+        "title": "SplitOut",
+        "type": "object"
       },
       "TenantCreate": {
         "properties": {
@@ -2323,6 +2960,49 @@
         "title": "TestResult",
         "type": "object"
       },
+      "TrialOut": {
+        "properties": {
+          "buried": {
+            "title": "Buried",
+            "type": "integer"
+          },
+          "chosen": {
+            "title": "Chosen",
+            "type": "boolean"
+          },
+          "cut": {
+            "title": "Cut",
+            "type": "integer"
+          },
+          "found": {
+            "title": "Found",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "why",
+          "pieces",
+          "found",
+          "cut",
+          "buried",
+          "chosen"
+        ],
+        "title": "TrialOut",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2362,6 +3042,16 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "Visibility": {
+        "description": "Who may read a folder besides the admins.",
+        "enum": [
+          "company",
+          "restricted",
+          "private"
+        ],
+        "title": "Visibility",
+        "type": "string"
       }
     }
   },
@@ -3627,9 +4317,52 @@
         ]
       }
     },
+    "/api/v1/documents/{document_id}/index-report": {
+      "get": {
+        "operationId": "get_index_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Index Report",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/api/v1/groups": {
       "get": {
-        "description": "Every folder of the caller's workspaces (all members read all folders).",
+        "description": "Every folder the caller may read.",
         "operationId": "list_groups",
         "responses": {
           "200": {
@@ -3653,6 +4386,7 @@
         ]
       },
       "post": {
+        "description": "Admins create department folders; a member of a company creates folders only they can see.",
         "operationId": "create_group",
         "requestBody": {
           "content": {
@@ -4259,6 +4993,160 @@
         ]
       }
     },
+    "/api/v1/orgs/{org_id}/access-check/{user_id}": {
+      "get": {
+        "description": "What one person may read, and why.",
+        "operationId": "check_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Access",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org_id}/chats": {
+      "get": {
+        "description": "The caller's chats over all their folders. One that used a folder they may no longer read\nis left out.",
+        "operationId": "list_workspace_chats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChatOut"
+                  },
+                  "title": "Response List Workspace Chats",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Workspace Chats",
+        "tags": [
+          "chat"
+        ]
+      },
+      "post": {
+        "description": "A new chat with every folder the caller may read. Which ones is decided again for every\nmessage, on the server.",
+        "operationId": "create_workspace_chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Workspace Chat",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
     "/api/v1/orgs/{org_id}/data-source": {
       "delete": {
         "operationId": "delete_data_source",
@@ -4490,6 +5378,213 @@
         "summary": "Put Default Agent",
         "tags": [
           "tenant settings"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org_id}/departments": {
+      "get": {
+        "operationId": "list_departments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DepartmentOut"
+                  },
+                  "title": "Response List Departments",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Departments",
+        "tags": [
+          "access"
+        ]
+      },
+      "post": {
+        "operationId": "create_department",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Department",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org_id}/departments/{department_id}": {
+      "delete": {
+        "description": "Its people keep their accounts; they lose what only this department gave them.",
+        "operationId": "delete_department",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Department",
+        "tags": [
+          "access"
+        ]
+      },
+      "patch": {
+        "description": "Renames it and/or replaces its list of people.",
+        "operationId": "update_department",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Department",
+        "tags": [
+          "access"
         ]
       }
     },
@@ -4780,6 +5875,113 @@
         ]
       }
     },
+    "/api/v1/orgs/{org_id}/folder-access": {
+      "get": {
+        "operationId": "list_folder_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoldersAccessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Folder Access",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org_id}/folder-access/{group_id}": {
+      "put": {
+        "description": "Replaces who may read the folder. Applies to the next question, also in open chats.",
+        "operationId": "set_folder_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderAccessIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderAccessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Folder Access",
+        "tags": [
+          "access"
+        ]
+      }
+    },
     "/api/v1/orgs/{org_id}/members": {
       "get": {
         "operationId": "list_members",
@@ -4827,7 +6029,7 @@
         ]
       },
       "post": {
-        "description": "Adds a normal user (role member) by email, creating and inviting the account if none\nexists. Uses one seat. Everyone in the workspace reads all folders; only admins write.",
+        "description": "Adds a normal user (role member) by email, creating and inviting the account if none\nexists. Uses one seat. What they may read comes from their departments and folder access.",
         "operationId": "add_member",
         "parameters": [
           {

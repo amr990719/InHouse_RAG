@@ -2,22 +2,35 @@
 
 import { useState } from "react";
 import { useDeleteChatMutation, type ChatOut } from "@inhouse/api-client";
-import { Button, Icon, SelectField } from "../ui";
+import { Icon } from "../ui";
 
-/** The chats of one note group. Each chat is independent; delete removes it and its messages. */
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Splits chats into Today, Last 7 days and Older, newest first, dropping empty sections. */
+function bySection(chats: ChatOut[], now = new Date()) {
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const sections: { label: string; chats: ChatOut[] }[] = [
+    { label: "Today", chats: [] },
+    { label: "Last 7 days", chats: [] },
+    { label: "Older", chats: [] },
+  ];
+  const sorted = [...chats].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  for (const c of sorted) {
+    const t = new Date(c.updated_at).getTime();
+    const i = t >= startOfToday ? 0 : t >= startOfToday - 6 * DAY ? 1 : 2;
+    sections[i].chats.push(c);
+  }
+  return sections.filter((s) => s.chats.length > 0);
+}
+
+/** The chats of one folder, or those over all folders. Each chat is independent; delete removes it and its messages. */
 export function ChatSidebar({
-  groups,
-  groupId,
-  onGroupChange,
   chats,
   activeId,
   onSelect,
   onNew,
   onDeleted,
 }: {
-  groups: { id: string; name: string }[];
-  groupId: string;
-  onGroupChange: (id: string) => void;
   chats: ChatOut[];
   activeId: string | null;
   onSelect: (chat: ChatOut) => void;
@@ -28,87 +41,93 @@ export function ChatSidebar({
   const [confirming, setConfirming] = useState<string | null>(null);
 
   return (
-    <div className="space-y-3">
-      <SelectField
-        id="group"
-        label="Note group"
-        value={groupId}
-        onChange={(e) => onGroupChange(e.target.value)}
-        options={groups.map((g) => ({ value: g.id, label: g.name }))}
-      />
-      <Button icon="add" onClick={onNew} className="w-full">
+    <nav aria-label="Chats" className="flex flex-col gap-5 px-3 py-4">
+      <button
+        type="button"
+        onClick={onNew}
+        aria-current={activeId === null ? "page" : undefined}
+        className={`flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-left text-[15px] transition-colors ${
+          activeId === null
+            ? "bg-surface-container-high font-medium text-primary"
+            : "text-on-surface hover:bg-surface-container"
+        }`}
+      >
+        <Icon
+          name="edit_square"
+          className={`!text-lg ${activeId === null ? "text-primary" : "text-on-surface-variant"}`}
+        />
         New chat
-      </Button>
-      {chats.length > 0 && (
-        <p className="pt-2 text-[11px] font-semibold tracking-[0.2em] text-on-surface-variant uppercase">
-          Chats · {chats.length}
-        </p>
-      )}
+      </button>
+
       {chats.length === 0 && (
-        <p className="border border-dashed border-outline-variant p-4 text-sm text-on-surface-variant">
+        <p className="px-2.5 text-sm text-on-surface-variant">
           No chats yet. Ask a question to start one.
         </p>
       )}
-      {chats.map((c) => (
-        <div
-          key={c.id}
-          className={`border transition-all ${
-            c.id === activeId
-              ? "border-primary bg-surface-container-lowest shadow-card"
-              : "border-outline-variant bg-surface-container-lowest hover:border-outline"
-          }`}
-        >
-          <div className="flex items-center">
-            <button
-              onClick={() => onSelect(c)}
-              aria-current={c.id === activeId ? "true" : undefined}
-              className="flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left"
-            >
-              <Icon
-                name="chat_bubble"
-                className={`!text-lg ${c.id === activeId ? "text-primary" : "text-outline"}`}
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-bold text-primary">{c.title}</span>
-                <span className="text-xs text-on-surface-variant">
-                  {new Date(c.updated_at).toLocaleDateString("en")}
-                </span>
-              </span>
-            </button>
-            <button
-              aria-label={`Delete chat ${c.title}`}
-              onClick={() => setConfirming(confirming === c.id ? null : c.id)}
-              className="px-3 py-3 text-outline hover:text-error"
-            >
-              <Icon name="delete" />
-            </button>
-          </div>
-          {confirming === c.id && (
-            <div className="flex items-center gap-2 border-t border-outline-variant bg-surface-container-low p-2">
-              <span className="flex-1 text-xs">Delete this chat?</span>
-              <Button
-                variant="danger"
-                loading={isLoading}
-                className="!px-3 !py-1.5"
-                onClick={async () => {
-                  await remove({ chatId: c.id });
-                  setConfirming(null);
-                  onDeleted(c.id);
-                }}
-              >
-                Delete
-              </Button>
-              <Button
-                variant="secondary"
-                className="!px-3 !py-1.5"
-                onClick={() => setConfirming(null)}
-              >
-                Keep
-              </Button>
-            </div>
-          )}
+
+      {bySection(chats).map((section) => (
+        <div key={section.label} className="flex flex-col">
+          <p className="px-2.5 pb-1 text-[13px] text-on-surface-variant">{section.label}</p>
+          {section.chats.map((c) => {
+            const active = c.id === activeId;
+            return (
+              <div key={c.id}>
+                <div
+                  className={`group flex h-10 items-center rounded-lg pr-1 transition-colors ${
+                    active ? "bg-surface-container-high" : "hover:bg-surface-container"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelect(c)}
+                    aria-current={active ? "page" : undefined}
+                    className={`h-full min-w-0 flex-1 truncate rounded-lg px-2.5 text-left text-[15px] ${
+                      active ? "font-medium text-on-surface" : "text-on-surface"
+                    }`}
+                  >
+                    {c.title}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete chat ${c.title}`}
+                    aria-expanded={confirming === c.id}
+                    onClick={() => setConfirming(confirming === c.id ? null : c.id)}
+                    className={`flex size-8 shrink-0 items-center justify-center rounded-md text-on-surface-variant hover:bg-surface-container-highest hover:text-error focus-visible:opacity-100 ${
+                      active || confirming === c.id ? "" : "md:opacity-0 md:group-hover:opacity-100"
+                    }`}
+                  >
+                    <Icon name="delete" className="!text-lg" />
+                  </button>
+                </div>
+                {confirming === c.id && (
+                  <div className="mx-1 mt-1 mb-2 flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest p-2">
+                    <span className="flex-1 text-sm">Delete this chat?</span>
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={async () => {
+                        await remove({ chatId: c.id });
+                        setConfirming(null);
+                        onDeleted(c.id);
+                      }}
+                      className="rounded-md bg-error px-3 py-1.5 text-sm font-semibold text-on-error hover:opacity-90 disabled:opacity-50"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirming(null)}
+                      className="rounded-md px-3 py-1.5 text-sm font-medium text-on-surface-variant hover:bg-surface-container"
+                    >
+                      Keep
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       ))}
-    </div>
+    </nav>
   );
 }

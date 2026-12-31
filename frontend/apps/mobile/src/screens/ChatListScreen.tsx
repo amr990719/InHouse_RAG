@@ -6,16 +6,18 @@ import {
   useDeleteChatMutation,
   useListChatsQuery,
   useListGroupsQuery,
+  useMeQuery,
   type ChatOut,
 } from "@inhouse/api-client";
 import { colors } from "@inhouse/ui-tokens";
 import type { RootStackParamList } from "../navigation";
 import { Button, ChoiceField, EmptyState, Icon, card, font, pageTitle } from "../ui";
 
-/** The Chat tab: pick a note group, then open one of its chats or start a new one. */
+/** The Chat tab: pick a folder, then open one of its chats or start a new one. */
 export function ChatListScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { data: groups } = useListGroupsQuery();
+  const { data: me } = useMeQuery();
   const [choice, setChoice] = useState("");
   const groupId = choice || groups?.[0]?.id || "";
   const {
@@ -27,13 +29,25 @@ export function ChatListScreen() {
   const [remove, { isLoading: removing }] = useDeleteChatMutation();
   const [confirming, setConfirming] = useState<string | null>(null);
 
+  if (me && !me.can_chat) {
+    return (
+      <View style={{ padding: 16 }}>
+        <EmptyState
+          icon="admin-panel-settings"
+          title="Admins do not chat"
+          text="Your account sets up folders, documents and access. Chat is for the people you give access to."
+        />
+      </View>
+    );
+  }
+
   if (groups?.length === 0) {
     return (
       <View style={{ padding: 16 }}>
         <EmptyState
           icon="folder-open"
           title="No documents to chat with"
-          text="Create a note group and upload a file first."
+          text="Create a folder and upload a file first."
         />
       </View>
     );
@@ -55,7 +69,7 @@ export function ChatListScreen() {
     >
       <Text style={pageTitle}>Chat</Text>
       <ChoiceField
-        label="Note group"
+        label="Folder"
         value={groupId}
         onChange={setChoice}
         options={(groups ?? []).map((g) => ({ value: g.id, label: g.name }))}
@@ -70,7 +84,7 @@ export function ChatListScreen() {
       {isLoading && <ActivityIndicator color={colors.primary} />}
       {chats?.length === 0 && (
         <Text style={{ fontFamily: font.body, fontSize: 14, color: colors.onSurfaceVariant }}>
-          No chats in this group yet. Start one with "New chat".
+          No chats in this folder yet. Start one with "New chat".
         </Text>
       )}
       {chats?.map((c) => (

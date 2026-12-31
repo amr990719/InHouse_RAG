@@ -18,7 +18,7 @@ from app.domain.models import (
     parse_tenant_collection,
     tenant_collection,
 )
-from app.rag import retrieval
+from app.rag import rank
 from app.rag.retrieval import retrieve
 from tests.unit.test_library_chat import ctx  # noqa: F401  (fixture)
 from tests.unit.test_provisioning import _op
@@ -140,7 +140,7 @@ async def test_rrf_is_rank_only_and_dedupes_keeping_best_rank() -> None:
         got = await _rrf([a, b])
         ids = [(h.chunk.document_id, h.chunk.metadata["chunk"]) for h in got]
         assert len(ids) == len(set(ids)) == 3  # (d1,0) and (d2,0) counted once
-        k = retrieval.RRF_K
+        k = rank.RRF_K
         assert got[0].score == pytest.approx(1 / (k + 1) + 1 / (k + 2))  # ranks 1+2 or 2+1
         assert ids[-1] == (d1, 1)  # only found once, at rank 3
 

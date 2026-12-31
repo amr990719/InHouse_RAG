@@ -15,6 +15,7 @@ class MeOut(AuthenticatedUser):
     workspace_id: UUID  # where their groups, documents and chats live
     role: Role  # in the workspace
     can_write: bool  # admin: manage folders and documents
+    can_chat: bool  # false for a company's admins: they only set the workspace up
 
 
 @router.get("/me", response_model=MeOut)
@@ -31,4 +32,5 @@ async def me(
         workspace_id=workspace,
         role=role,
         can_write=role == Role.ADMIN,
+        can_chat=await c.access.can_chat(user.id, workspace),
     )
