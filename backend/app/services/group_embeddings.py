@@ -9,7 +9,14 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from app.domain.models import Document, DocumentStatus, Group, Level, OutboxEventType
+from app.domain.models import (
+    Document,
+    DocumentStatus,
+    Group,
+    Level,
+    OutboxEventType,
+    Visibility,
+)
 from app.ports.repositories import DocumentEmbeddingRepo, DocumentRepo, GroupRepo, OutboxRepo
 from app.ports.tenancy import TenantResolver, VectorStoreFactory
 from app.rag.retrieval import EmbeddingRegistryPort
@@ -73,11 +80,27 @@ class GroupEmbeddingService:
             raise GroupEmbeddingError(422, f"Pick 1 to {MAX_GROUP_MODELS} different models.")
 
     async def create_group(
-        self, org_id: UUID, name: str, description: str, keys: list[str] | None
+        self,
+        org_id: UUID,
+        name: str,
+        description: str,
+        keys: list[str] | None,
+        *,
+        visibility: Visibility = Visibility.COMPANY,
+        private_to: UUID | None = None,
     ) -> Group:
         keys = keys or [await self.default_key(org_id)]
         await self._check(org_id, keys)
-        return await self._groups.create(org_id, name, description, keys)
+        return await self._groups.create(
+            org_id, name, description, keys, visibility=visibility, private_to=private_to
+        )
+
+    async def _editable(self, user_id: UUID, group_id: UUID) -> Group:
+        """Search models cost storage and may send text out, so only admins choose them."""
+        group, _ = await self._access.group(user_id, group_id, Level.WRITE)
+        if group.visibility == Visibility.PRIVATE:
+            raise GroupEmbeddingError(403, "Private folders use the company's search model.")
+        return group
 
     async def states(self, group: Group) -> list[ModelState]:
         catalog = await self._registry.for_tenant(group.owner_id)
@@ -129,7 +152,7 @@ class GroupEmbeddingService:
         return n_groups, n_docs
 
     async def add(self, user_id: UUID, group_id: UUID, key: str) -> int:
-        group, _ = await self._access.group(user_id, group_id, Level.WRITE)
+        group = await self._editable(user_id, group_id)
         keys = await self.keys(group)
         if key in keys:
             raise GroupEmbeddingError(409, "This group already uses that model.")
@@ -152,7 +175,7 @@ class GroupEmbeddingService:
 
     async def remove(self, user_id: UUID, group_id: UUID, key: str) -> None:
         """Deletes this group's vectors in that model's collection. Other models are untouched."""
-        group, _ = await self._access.group(user_id, group_id, Level.WRITE)
+        group = await self._editable(user_id, group_id)
         keys = await self.keys(group)
         if key not in keys:
             raise GroupEmbeddingError(404, "This group does not use that model.")

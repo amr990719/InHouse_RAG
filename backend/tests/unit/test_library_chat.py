@@ -373,13 +373,28 @@ def test_small_groups_are_sent_whole_in_reading_order_large_ones_by_similarity()
     assert [h.chunk.text for h in top] == ["third"]
 
 
+def test_the_model_does_not_see_rows_of_people_with_similar_names() -> None:
+    from uuid import uuid4
+
+    from app.workflows.chat import select_context
+
+    texts = ["name: Aadhya Singh; pay: 2", "name: Aadhya Patel; pay: 1", "About Aadhya and pay"]
+    table = uuid4()
+    hits = [_chunk_hit(t, 1, i, 1.0) for i, t in enumerate(texts)]
+    for h in hits[:2]:
+        h.chunk.document_id = table
+        h.chunk.metadata["row"] = True
+    shown, _ = select_context(hits, 5, 60, "What is the pay of Aadhya Patel?")
+    assert [h.chunk.text for h in shown] == texts[1:]  # normal text is never left out this way
+
+
 def test_only_cited_sources_are_returned() -> None:
     from app.workflows.chat import _cited
 
     sources = [{"index": i} for i in range(1, 6)]
     assert _cited(sources, "See [2] and [4].") == [{"index": 2}, {"index": 4}]
-    assert [s["index"] for s in _cited(sources, "No citations.")] == [1, 2, 3]
-    assert _cited(sources, "No citations.", top=0) == []
+    assert _cited(sources, "Both say so [1, 3].") == [{"index": 1}, {"index": 3}]
+    assert _cited(sources, "You're welcome!") == []  # no "best matches" under small talk
 
 
 def _sign_up_id(client, login, email):  # type: ignore[no-untyped-def]
@@ -387,7 +402,7 @@ def _sign_up_id(client, login, email):  # type: ignore[no-untyped-def]
     return headers, client.get("/api/v1/me", headers=headers).json()["id"]
 
 
-def test_company_members_read_all_folders_and_retrieval_stays_in_the_folder(ctx) -> None:  # type: ignore[no-untyped-def]
+def test_company_folders_are_read_by_members_and_retrieval_stays_in_the_folder(ctx) -> None:  # type: ignore[no-untyped-def]
     client, c, login, run_worker = ctx
     boss, _ = _sign_up_id(client, login, "boss@acme.test")
     reader, _ = _sign_up_id(client, login, "reader@acme.test")
@@ -399,16 +414,22 @@ def test_company_members_read_all_folders_and_retrieval_stays_in_the_folder(ctx)
     )
     assert r.status_code == 201 and r.json()["role"] == "member"
     hr = client.post(
-        "/api/v1/groups", json={"name": "HR", "org_id": org["id"]}, headers=boss
+        "/api/v1/groups",
+        json={"name": "HR", "org_id": org["id"], "visibility": "company"},
+        headers=boss,
     ).json()
     fin = client.post(
-        "/api/v1/groups", json={"name": "Finance", "org_id": org["id"]}, headers=boss
+        "/api/v1/groups",
+        json={"name": "Finance", "org_id": org["id"], "visibility": "company"},
+        headers=boss,
     ).json()
 
-    # Members cannot create folders; outsiders see nothing.
+    # Members cannot create folders for others; outsiders see nothing.
     assert (
         client.post(
-            "/api/v1/groups", json={"name": "x", "org_id": org["id"]}, headers=reader
+            "/api/v1/groups",
+            json={"name": "x", "org_id": org["id"], "visibility": "company"},
+            headers=reader,
         ).status_code
         == 403
     )
@@ -422,7 +443,7 @@ def test_company_members_read_all_folders_and_retrieval_stays_in_the_folder(ctx)
     assert up(boss, fin["id"], b"Secret salary table: 999.").status_code == 201
     run_worker()
 
-    # Every member reads every folder of the workspace.
+    # Every member reads the folders that are open to the company.
     visible = sorted(
         (g["name"], g["my_access"])
         for g in client.get("/api/v1/groups", headers=reader).json()

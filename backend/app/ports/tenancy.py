@@ -68,12 +68,21 @@ class TenantVectors(Protocol):
         *,
         group_id: UUID | None = None,
         document_id: UUID | None = None,
+        group_ids: list[UUID] | None = None,
         limit: int,
-    ) -> list[ScoredChunk]: ...
+    ) -> list[ScoredChunk]:
+        """group_ids: only these folders; an empty list finds nothing."""
+        ...
+
     async def delete(
         self, *, group_id: UUID | None = None, document_id: UUID | None = None
     ) -> None:
         """At least one of the two; use delete_all for the whole tenant."""
+        ...
+
+    async def delete_leftovers(self, document_id: UUID, count: int) -> None:
+        """A document now has `count` chunks (0..count-1): removes the ones an earlier, longer
+        split left behind."""
         ...
 
     async def delete_all(self) -> None: ...

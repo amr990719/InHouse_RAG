@@ -13,7 +13,7 @@ import {
 import {
   api,
   applyEvent,
-  builtInModel,
+  defaultModel,
   errorMessage,
   isGenerating,
   streamMessage,
@@ -58,7 +58,7 @@ export function ChatRoomScreen({
   const working = busy || polling;
   const abort = useRef<AbortController | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const agentId = agentChoice ?? builtInModel(agents)?.id ?? null; // built-in is the default
+  const agentId = agentChoice ?? defaultModel(agents)?.id ?? null; // hosted model, else built-in
 
   useEffect(() => {
     if (detail && !loaded) {

@@ -42,7 +42,7 @@ class DocumentService:
         name = Path(filename).name or "document"
         ext = Path(name).suffix.lower()
         if ext not in ALLOWED_EXTENSIONS:
-            raise InvalidUpload("Only PDF, .txt and .md files are supported.")
+            raise InvalidUpload("Only PDF, Word (.docx), .csv, .txt and .md files are supported.")
         if not data:
             raise InvalidUpload("The file is empty.")
         if len(data) > self.max_bytes:
@@ -78,6 +78,14 @@ class DocumentService:
         """Index this group's documents again with the company's current model (admins only)."""
         await self._access.group(user_id, group_id, Level.WRITE)
         return await self._documents.requeue_group(group_id)
+
+    async def report(self, user_id: UUID, document_id: UUID) -> Document:
+        """The document with its index report, for anyone who may read it (it holds quotes)."""
+        doc = await self._documents.get(document_id)
+        if doc is None:
+            raise NotFound
+        await self._access.group(user_id, doc.group_id, Level.READ)
+        return doc
 
     async def delete(self, user_id: UUID, document_id: UUID) -> None:
         doc = await self._documents.get(document_id)

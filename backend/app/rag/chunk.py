@@ -16,7 +16,7 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
         if end < len(text):
             window = text[start:end]
             floor = int(size * 0.6)
-            for sep in ("\n\n", ". ", "\n", " "):
+            for sep in ("\n\n", ". ", "؟ ", "\n", " "):
                 cut = window.rfind(sep)
                 if cut >= floor:
                     end = start + cut + len(sep)
@@ -30,6 +30,8 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
     return chunks
 
 
-def chunk_pages(pages: list[Page]) -> list[tuple[int, str]]:
+def chunk_pages(
+    pages: list[Page], size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP
+) -> list[tuple[int, str]]:
     """(page, text) per chunk. A chunk never crosses a page."""
-    return [(p.number, t) for p in pages for t in chunk_text(p.text)]
+    return [(p.number, t) for p in pages for t in chunk_text(p.text, size, overlap)]

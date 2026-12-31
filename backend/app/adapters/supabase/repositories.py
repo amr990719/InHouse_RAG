@@ -1,6 +1,7 @@
 """Supabase (PostgREST) implementations of the repository ports. Service role only."""
 
 import base64
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -12,11 +13,14 @@ from app.domain.models import (
     AgentConfig,
     Chat,
     ChatMessage,
+    Department,
     Document,
     DocumentEmbedding,
     DocumentStatus,
+    DuplicateDepartment,
     DuplicateEmbeddingModel,
     EmbeddingModel,
+    FolderGrant,
     Group,
     Membership,
     Organization,
@@ -25,6 +29,7 @@ from app.domain.models import (
     Role,
     UsageRecord,
     User,
+    Visibility,
 )
 
 LEASE = "5 minutes"
@@ -166,12 +171,32 @@ class SupabaseGroupRepo:
         name: str,
         description: str,
         embedding_models: list[str] | None = None,
+        *,
+        visibility: Visibility = Visibility.COMPANY,
+        private_to: UUID | None = None,
     ) -> Group:
-        row: dict[str, Any] = {"owner_id": str(org_id), "name": name, "description": description}
+        row: dict[str, Any] = {
+            "owner_id": str(org_id),
+            "name": name,
+            "description": description,
+            "visibility": visibility.value,
+            "private_to": str(private_to) if private_to else None,
+        }
         if embedding_models is not None:
             row["embedding_models"] = embedding_models
         resp = await self.db.table("groups").insert(row).execute()
         return Group.model_validate(_rows(resp)[0])
+
+    async def set_visibility(self, group_id: UUID, visibility: Visibility) -> Group | None:
+        resp = await (
+            self.db.table("groups")
+            .update({"visibility": visibility.value})
+            .eq("id", str(group_id))
+            .neq("visibility", Visibility.PRIVATE.value)
+            .execute()
+        )
+        rows = _rows(resp)
+        return Group.model_validate(rows[0]) if rows else None
 
     async def set_embedding_models(self, group_id: UUID, keys: list[str]) -> Group | None:
         resp = await (
@@ -213,6 +238,111 @@ class SupabaseGroupRepo:
         return bool(resp.data)
 
 
+def _duplicate(e: APIError) -> bool:
+    return e.code == "23505"  # unique violation
+
+
+class SupabaseAccessRepo:
+    def __init__(self, client: AsyncClient) -> None:
+        self.db = client
+
+    async def departments(self, org_id: UUID) -> list[Department]:
+        resp = await (
+            self.db.table("departments")
+            .select("id, org_id, name, created_at, department_members(user_id)")
+            .eq("org_id", str(org_id))
+            .order("name")
+            .execute()
+        )
+        return [
+            Department.model_validate(
+                {**r, "member_ids": [m["user_id"] for m in r.get("department_members") or []]}
+            )
+            for r in _rows(resp)
+        ]
+
+    async def create_department(self, org_id: UUID, name: str) -> Department:
+        row = {"org_id": str(org_id), "name": name}
+        try:
+            resp = await self.db.table("departments").insert(row).execute()
+        except APIError as e:
+            if _duplicate(e):
+                raise DuplicateDepartment from None
+            raise
+        return Department.model_validate(_rows(resp)[0])
+
+    async def rename_department(self, org_id: UUID, department_id: UUID, name: str) -> bool:
+        try:
+            resp = await (
+                self.db.table("departments")
+                .update({"name": name})
+                .eq("id", str(department_id))
+                .eq("org_id", str(org_id))
+                .execute()
+            )
+        except APIError as e:
+            if _duplicate(e):
+                raise DuplicateDepartment from None
+            raise
+        return bool(_rows(resp))
+
+    async def delete_department(self, org_id: UUID, department_id: UUID) -> bool:
+        resp = await (
+            self.db.table("departments")
+            .delete()
+            .eq("id", str(department_id))
+            .eq("org_id", str(org_id))
+            .execute()
+        )
+        return bool(_rows(resp))  # members and grants go with it (ON DELETE CASCADE)
+
+    async def set_department_member(
+        self, org_id: UUID, department_id: UUID, user_id: UUID, member: bool
+    ) -> None:
+        table = self.db.table("department_members")
+        row = {
+            "org_id": str(org_id),
+            "department_id": str(department_id),
+            "user_id": str(user_id),
+        }
+        if member:
+            await table.upsert(
+                row, on_conflict="department_id,user_id", ignore_duplicates=True
+            ).execute()
+        else:
+            await table.delete().match(row).execute()
+
+    async def departments_of(self, org_id: UUID, user_id: UUID) -> set[UUID]:
+        resp = await (
+            self.db.table("department_members")
+            .select("department_id")
+            .eq("org_id", str(org_id))
+            .eq("user_id", str(user_id))
+            .execute()
+        )
+        return {UUID(r["department_id"]) for r in _rows(resp)}
+
+    async def grants(self, org_id: UUID) -> list[FolderGrant]:
+        resp = await self.db.table("folder_grants").select("*").eq("org_id", str(org_id)).execute()
+        return [FolderGrant.model_validate(r) for r in _rows(resp)]
+
+    async def add_grant(self, grant: FolderGrant) -> None:
+        try:
+            await self.db.table("folder_grants").insert(grant.model_dump(mode="json")).execute()
+        except APIError as e:
+            if not _duplicate(e):  # already granted
+                raise
+
+    async def remove_grant(self, org_id: UUID, grant_id: UUID) -> None:
+        await (
+            self.db.table("folder_grants")
+            .delete()
+            .eq("id", str(grant_id))
+            .eq("org_id", str(org_id))
+            .execute()
+        )
+
+
 class SupabaseDocumentRepo:
     def __init__(self, client: AsyncClient) -> None:
         self.db = client
@@ -235,6 +365,18 @@ class SupabaseDocumentRepo:
             self.db.table("documents")
             .select("*")
             .eq("group_id", str(group_id))
+            .order("created_at")
+            .execute()
+        )
+        return [Document.model_validate(r) for r in _rows(resp)]
+
+    async def list_by_groups(self, group_ids: list[UUID]) -> list[Document]:
+        if not group_ids:
+            return []
+        resp = await (
+            self.db.table("documents")
+            .select("*")
+            .in_("group_id", [str(g) for g in group_ids])
             .order("created_at")
             .execute()
         )
@@ -269,6 +411,14 @@ class SupabaseDocumentRepo:
         await (
             self.db.table("documents")
             .update({"status": status.value, "error": error})
+            .eq("id", str(document_id))
+            .execute()
+        )
+
+    async def set_index_report(self, document_id: UUID, report: dict[str, Any]) -> None:
+        await (
+            self.db.table("documents")
+            .update({"index_report": report})
             .eq("id", str(document_id))
             .execute()
         )
@@ -386,10 +536,9 @@ class SupabaseOutboxRepo:
     def __init__(self, client: AsyncClient) -> None:
         self.db = client
 
-    async def claim(self, limit: int) -> list[OutboxEvent]:
-        resp = await self.db.rpc(
-            "claim_outbox_events", {"p_limit": limit, "p_lease": LEASE}
-        ).execute()
+    async def claim(self, limit: int, types: Sequence[OutboxEventType]) -> list[OutboxEvent]:
+        args = {"p_limit": limit, "p_lease": LEASE, "p_types": [t.value for t in types]}
+        resp = await self.db.rpc("claim_outbox_events", args).execute()
         return [OutboxEvent.model_validate(r) for r in _rows(resp)]
 
     async def enqueue(self, type_: OutboxEventType, payload: dict[str, Any]) -> None:
@@ -421,11 +570,17 @@ class SupabaseChatRepo:
         self.db = client
 
     async def create(
-        self, owner_id: UUID, group_id: UUID, title: str, agent_config_id: UUID | None
+        self,
+        owner_id: UUID,
+        group_id: UUID | None,
+        title: str,
+        agent_config_id: UUID | None,
+        org_id: UUID | None = None,
     ) -> Chat:
         row = {
             "owner_id": str(owner_id),
-            "group_id": str(group_id),
+            "group_id": str(group_id) if group_id else None,
+            "org_id": str(org_id) if org_id else None,
             "title": title,
             "agent_config_id": str(agent_config_id) if agent_config_id else None,
         }
@@ -453,6 +608,31 @@ class SupabaseChatRepo:
             .execute()
         )
         return [Chat.model_validate(r) for r in _rows(resp)]
+
+    async def list_by_org(self, owner_id: UUID, org_id: UUID) -> list[Chat]:
+        resp = await (
+            self.db.table("chats")
+            .select("*")
+            .eq("owner_id", str(owner_id))
+            .eq("org_id", str(org_id))
+            .is_("group_id", "null")
+            .order("updated_at", desc=True)
+            .execute()
+        )
+        return [Chat.model_validate(r) for r in _rows(resp)]
+
+    async def add_used_groups(self, owner_id: UUID, chat_id: UUID, group_ids: list[UUID]) -> None:
+        chat = await self.get(owner_id, chat_id)  # one answer at a time per chat: no race
+        if chat is None or set(group_ids) <= set(chat.used_group_ids):
+            return
+        used = list(dict.fromkeys([*chat.used_group_ids, *group_ids]))
+        await (
+            self.db.table("chats")
+            .update({"used_group_ids": [str(g) for g in used]})
+            .eq("id", str(chat_id))
+            .eq("owner_id", str(owner_id))
+            .execute()
+        )
 
     async def update(
         self, owner_id: UUID, chat_id: UUID, *, title: str | None, agent_config_id: UUID | None

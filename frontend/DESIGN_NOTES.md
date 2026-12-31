@@ -55,3 +55,17 @@ Full set in `packages/ui-tokens/src/index.ts`.
   (neutral grey, amber pending, green done, red failed).
 - Empty state: bordered box, 60px `outline` icon, bold title, grey sentence, one primary button.
 - Do not copy: the Anka `components/ui` primitives (generic blue Tailwind), global `zoom: 0.85`.
+
+## Chat and sign-in (redesign)
+
+Chat (`/chat`) and sign-in/invite (`AuthForm`) follow the "Inhouse interface redesign" canvas, a
+softer variant of the tokens above; the other pages keep the square look for now.
+
+- Same colour tokens; Work Sans semibold headings instead of Manrope.
+- Rounded: rows and buttons `rounded-lg` (8px), message box, bubbles and menus `rounded-xl`/14px.
+- Chat: white edge-to-edge page (`h-app-fill app-bleed`), chat history column in
+  `surface-container-low`, answers as Markdown (`AnswerText`: tables, lists, bold, formulas; never links, images
+  or HTML, since answers can repeat document text) with numbered source badges, a sources list and a
+  source preview panel (beside the chat from `xl`, a sheet below that).
+- The note group is picked in the message box; it is fixed once a chat has messages.
+- Sign-in: brown brand panel (from `lg`) and a 360px form, 48px fields with an eye toggle.

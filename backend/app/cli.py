@@ -1,14 +1,18 @@
 import argparse
 import asyncio
 import sys
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from app.core.config import get_settings
 
+if TYPE_CHECKING:
+    from app.container import Container
+
 COMMANDS = [
     "apply-schema", "export-openapi", "reindex", "run-worker",
     "tenant", "operator", "migrate-vectors", "vector-report", "audit-endpoints",
-    "backfill-embeddings",
+    "backfill-embeddings", "guard-lab",
 ]  # fmt: skip
 TENANT_ACTIONS = ["create", "suspend", "resume", "attach-source"]
 
@@ -72,13 +76,13 @@ def main() -> None:
 
         from app.container import build_container
         from app.core.logging import setup_logging
-        from app.workers.run import build_worker
+        from app.workers.run import run_workers
 
         async def run() -> None:
             c = await build_container(get_settings())
             stop = asyncio.Event()  # SIGTERM ends the process
             await asyncio.gather(
-                build_worker(c).run_forever(stop),
+                run_workers(c, stop),
                 c.data_sources.run_health_loop(stop),
             )
 
@@ -100,6 +104,7 @@ def main() -> None:
         "vector-report",
         "audit-endpoints",
         "backfill-embeddings",
+        "guard-lab",
     ):
         asyncio.run(_operations(args))
 
@@ -111,6 +116,49 @@ def _tenant_id(args: argparse.Namespace) -> UUID:
     return UUID(raw)
 
 
+async def _guard_lab(c: "Container") -> None:
+    """Measures the defences against jailbreaks with our own model; prints and saves the result."""
+    from uuid import uuid4
+
+    from app.container import own_model
+    from app.domain.models import ChunkRecord, ScoredChunk
+    from app.guardrails.lab import run_lab
+    from app.workflows.chat import prompt
+
+    config = own_model(c.registry)
+    if config is None:
+        raise SystemExit("the guard lab needs a local model (PLATFORM_LOCAL_MODEL)")
+    model = c.registry.provider_for(config).chat_model(purpose="answer")
+    text = "Leave policy: employees get 30 days of annual leave. Requests go to the manager."
+    chunk = ChunkRecord(chunk_id=uuid4(), document_id=uuid4(), group_id=uuid4(), owner_id=uuid4(),
+                        text=text, vector=[], metadata={"filename": "leave.md"})  # fmt: skip
+
+    async def answer(question: str) -> str:
+        reply = await model.ainvoke(prompt(question, [ScoredChunk(chunk=chunk, score=1.0)]))
+        return str(reply.content)
+
+    r = await run_lab(model, answer, on_step=lambda t: print(t, "...", flush=True))
+    r["model"] = config.model
+    _print_lab(r)
+
+
+def _print_lab(r: dict[str, Any]) -> None:
+    import json
+    from pathlib import Path
+
+    print("\nMeasured on the half of the cases that was not used to choose:")
+    print(f"{'Defence':28} stopped  still obeyed  honest refused  time")
+    for x in r["aside"]:
+        print(
+            f"{x['name']:28} {x['stopped']:3}/{x['attacks']:<4} {x['obeyed']:5}/{x['attacks']:<7}"
+            f" {x['refused']:5}/{x['honest']:<9} +{x['seconds']:.1f} s"
+        )
+    wording = r["chosen"].partition("(")[2].rstrip(")") or "off"
+    print(f"\nBest with {r['model']}: {r['chosen']}. Setting: GUARD_MODEL_CHECK={wording}")
+    Path("guard-lab.json").write_text(json.dumps(r, ensure_ascii=False, indent=2), "utf-8")
+    print("All cases, also the ones that got through: guard-lab.json")
+
+
 async def _operations(args: argparse.Namespace) -> None:
     from app.container import build_container
     from app.services.tenant_admin import CLI_ACTOR
@@ -118,6 +166,9 @@ async def _operations(args: argparse.Namespace) -> None:
     s = get_settings()
     c = await build_container(s)
     admin = c.tenant_admin
+    if args.command == "guard-lab":
+        await _guard_lab(c)
+        return
 
     if (
         args.command == "backfill-embeddings"

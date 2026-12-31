@@ -54,18 +54,23 @@ export function LibraryScreen() {
       <View style={{ gap: 4 }}>
         <Text style={pageTitle}>Library</Text>
         <Text style={{ fontFamily: font.body, fontSize: 14, color: colors.onSurfaceVariant }}>
-          Your note groups and every document in them.
+          Your folders and every document in them.
         </Text>
       </View>
-      {org?.can_write && (
+      {org && (
         <View style={[card, { padding: 16, gap: 12 }]}>
           <TextField
-            label="New note group"
+            label={org.can_write ? "New folder" : "New private folder"}
             value={name}
             onChangeText={setName}
-            placeholder="e.g. Biology 101"
+            placeholder="e.g. My notes"
             autoCapitalize="sentences"
           />
+          {!org.can_write && (
+            <Text style={{ fontFamily: font.body, fontSize: 13, color: colors.onSurfaceVariant }}>
+              For your own documents. Nobody else can see them, not even your admins.
+            </Text>
+          )}
           {emb && (
             <View style={{ gap: 4 }}>
               <Text style={{ fontFamily: font.body, fontSize: 13, color: colors.onSurfaceVariant }}>
@@ -101,7 +106,7 @@ export function LibraryScreen() {
           )}
           {error && <Notice tone="error">{error}</Notice>}
           <Button
-            title="Create group"
+            title="Create folder"
             icon="add"
             loading={creating}
             disabled={!name.trim()}
@@ -115,8 +120,8 @@ export function LibraryScreen() {
       {groups?.length === 0 && (
         <EmptyState
           icon="folder-open"
-          title="No note groups yet"
-          text="Create a group to start adding documents."
+          title="No folders yet"
+          text="Create a folder to start adding documents."
         />
       )}
       {groups?.map((g) => (

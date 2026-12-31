@@ -54,7 +54,8 @@ export function MemberPanel({ orgId }: { orgId: string }) {
       </form>
       <p className="text-xs text-on-surface-variant">
         Users added here are normal users; company admins are set up by us. The person must have
-        signed up already. Users can read and chat over all company documents.
+        signed up already. They can chat over folders open to the whole company, folders you give
+        them under Access, and their own private folders.
       </p>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="divide-y divide-outline-variant border border-outline-variant">

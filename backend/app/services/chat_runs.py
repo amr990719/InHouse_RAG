@@ -41,7 +41,7 @@ class ChatRunner:
         for one connected client; nobody has to read it."""
         queue: asyncio.Queue[Event] = asyncio.Queue()
         self._live[message.id] = queue
-        task = asyncio.create_task(self._run(owner_id, message.id, state))
+        task = asyncio.create_task(self._run(owner_id, message, state))
         self._tasks[message.id] = task  # a reference, or the task could be garbage collected
         task.add_done_callback(lambda _: self._tasks.pop(message.id, None))
         return queue
@@ -87,7 +87,8 @@ class ChatRunner:
             await asyncio.sleep(HEARTBEAT_SECONDS)
             await self._chats.update_message(owner_id, message_id)
 
-    async def _run(self, owner_id: UUID, message_id: UUID, state: dict[str, Any]) -> None:
+    async def _run(self, owner_id: UUID, message: ChatMessage, state: dict[str, Any]) -> None:
+        message_id = message.id
         answer: list[str] = []
         sources: list[dict[str, Any]] = []
         error: str | None = None
@@ -95,6 +96,13 @@ class ChatRunner:
         beat = asyncio.create_task(self._heartbeat(owner_id, message_id))
         try:
             async for ev in self._graph.astream(state, stream_mode="custom"):
+                if ev["type"] == "folders":
+                    # Before any text is saved or shown, so a chat can always be hidden from
+                    # someone who loses access to a folder it used.
+                    await self._chats.add_used_groups(
+                        owner_id, message.chat_id, [UUID(i) for i in ev["ids"]]
+                    )
+                    continue
                 if ev["type"] == "token":
                     answer.append(ev["text"])
                     if time.monotonic() - saved >= SAVE_EVERY_SECONDS:

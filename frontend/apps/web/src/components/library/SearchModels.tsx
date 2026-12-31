@@ -15,7 +15,8 @@ import { Button, Chip, Notice, SelectField } from "../ui";
 /** Embedding models of one group: status for everyone, changes for admins. */
 export function SearchModels({ group }: { group: GroupOut }) {
   const groupId = group.id;
-  const admin = group.my_access === "write";
+  // In a private folder the models are the company's default; only admins change models.
+  const admin = group.my_access === "write" && group.visibility !== "private";
   const [poll, setPoll] = useState(0);
   const { data } = useGetGroupEmbeddingsQuery({ groupId }, { pollingInterval: poll });
   const [add, { isLoading: adding }] = useAddGroupModelMutation();
@@ -53,7 +54,7 @@ export function SearchModels({ group }: { group: GroupOut }) {
               setStarted(await run(reindex({ groupId })));
             }}
           >
-            Reindex group
+            Reindex folder
           </Button>
         )}
       </div>
@@ -110,7 +111,7 @@ export function SearchModels({ group }: { group: GroupOut }) {
                     icon="delete"
                     disabled={data.models.length <= 1}
                     title={
-                      data.models.length <= 1 ? "A group needs at least one model." : undefined
+                      data.models.length <= 1 ? "A folder needs at least one model." : undefined
                     }
                     onClick={() => setConfirm(m.key)}
                   >
@@ -124,7 +125,7 @@ export function SearchModels({ group }: { group: GroupOut }) {
       </ul>
       {confirm && (
         <p className="text-sm text-on-surface-variant">
-          This deletes this group&apos;s search data for this model. Documents stay.
+          This deletes this folder&apos;s search data for this model. Documents stay.
         </p>
       )}
       {error && <Notice tone="error">{error}</Notice>}

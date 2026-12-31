@@ -15,7 +15,7 @@ from app.agents.errors import (
 from app.core.crypto import CryptoConfigError
 from app.domain.billing import PlanError
 from app.domain.tenancy import TenantSuspended
-from app.services.access import Forbidden, NotFound
+from app.services.access import AdminNoChat, Forbidden, NotFound
 
 _STATUS: dict[type[Exception], int] = {
     AgentNotFoundError: 404,
@@ -51,6 +51,14 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(Forbidden)
     async def _forbidden(_: Request, e: Forbidden) -> JSONResponse:
         return JSONResponse({"detail": "You do not have permission to do this."}, status_code=403)
+
+    @app.exception_handler(AdminNoChat)
+    async def _admin_no_chat(_: Request, e: AdminNoChat) -> JSONResponse:
+        detail = {
+            "code": "admin_no_chat",
+            "message": "Administrators set the workspace up. Sign in as a normal user to chat.",
+        }
+        return JSONResponse({"detail": detail}, status_code=403)
 
     @app.exception_handler(TenantSuspended)
     async def _suspended(_: Request, e: TenantSuspended) -> JSONResponse:

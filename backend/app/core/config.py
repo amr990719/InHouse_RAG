@@ -17,6 +17,16 @@ class Settings(BaseSettings):
     retrieval_max_chars: int = 16000
     answer_sources: bool = False  # show excerpt numbers, [n] citations and a sources list
     max_upload_bytes: int = 20 * 1024 * 1024
+    # The chunking agent. Which model writes the test questions and grades answers for it:
+    # "local" (our own models: document text stays here), "managed" (MANAGED_*, only for companies
+    # whose policy allows third-party models) or "off" (documents are split by structure only).
+    autopilot_model: str = "local"
+    autopilot_questions: int = 24
+    autopilot_max_seconds: int = 240  # per document; keep it below the outbox lease (5 minutes)
+    # A model also reads every question before it is answered and refuses attempts to change the
+    # assistant's behaviour. "off" (rules only), or a wording from guardrails/model.py: "short",
+    # "examples". `uv run python -m app.cli guard-lab` measures which one is best with your model.
+    guard_model_check: str = "off"
     cors_origins: list[str] = ["http://localhost:3000"]
 
     # Adapter selection (see container.py from M2).
@@ -35,7 +45,7 @@ class Settings(BaseSettings):
 
     # Fixed per workspace; changing them needs `app.cli reindex`.
     embedding_provider: str = (
-        "ollama"  # "ollama" | "openai" (vLLM, OpenAI protocol) | "fake" (tests)
+        "ollama"  # "ollama" | "openai" (vLLM, OpenAI protocol) | "bedrock" | "fake" (tests)
     )
     embedding_model: str = "qwen3-embedding:8b"
     embedding_dimensions: int = 4096
@@ -44,13 +54,20 @@ class Settings(BaseSettings):
     inhouse_master_key: str = ""  # encrypts BYOK keys at rest (M4)
     ollama_base_url: str = "http://localhost:11434"
 
-    # Platform agents. Local (Ollama) is always offered; managed only if all three are set.
+    # Platform agents. Local (Ollama) is always offered; managed when MANAGED_PROVIDER and
+    # MANAGED_MODEL are set, plus MANAGED_API_KEY for every provider but "bedrock".
     platform_local_model: str = "llama3.1:8b"
-    # More Ollama models offered in the model picker (comma-separated); PLATFORM_LOCAL_MODEL stays the default.
+    # More Ollama models for the model picker (comma-separated); PLATFORM_LOCAL_MODEL stays default.
     platform_local_extra_models: str = ""
-    managed_provider: str = ""  # one of BYOK_PROVIDERS
+    managed_provider: str = ""  # one of MANAGED_PROVIDERS
     managed_model: str = ""
-    managed_api_key: str = ""
+    managed_api_key: str = ""  # not used by "bedrock", see below
+    # Amazon Bedrock (managed chat and/or embeddings). With a Bedrock API key every call uses it;
+    # without one the standard AWS chain is used (env AWS_ACCESS_KEY_ID/..., AWS_PROFILE or an
+    # `aws login` session, which expires within hours).
+    aws_bearer_token_bedrock: str = ""
+    aws_region: str = ""
+    bedrock_max_tokens: int = 4096  # always sent: unset reserves the model's maximum quota
     managed_credits_per_1k_tokens: float = 1.0
 
     # RUN_WORKER=false on api replicas; `app.cli run-worker` drains the outbox.

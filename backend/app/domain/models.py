@@ -26,6 +26,7 @@ class DocumentStatus(StrEnum):
 class OutboxEventType(StrEnum):
     DOCUMENT_UPLOADED = "document.uploaded"
     DOCUMENT_DELETING = "document.deleting"
+    DOCUMENT_TUNE = "document.tune"  # the chunking agent looks for a better split
     TENANT_OFFBOARDING = "tenant.offboarding"
 
 
@@ -46,6 +47,10 @@ class Capability(StrEnum):
 
 # Providers a user may bring their own key for (OpenRouter included).
 BYOK_PROVIDERS = frozenset({"openai", "anthropic", "google", "xai", "mistral", "openrouter"})
+# Providers that sign in with the server's AWS credentials, not an API key.
+KEYLESS_PROVIDERS = frozenset({"bedrock"})
+# Providers the platform's managed agent may use (env MANAGED_PROVIDER); users cannot pick these.
+MANAGED_PROVIDERS = BYOK_PROVIDERS | KEYLESS_PROVIDERS
 
 
 class AgentTask(StrEnum):
@@ -82,8 +87,16 @@ class Level(IntEnum):
     """What a user may do in a folder. Ordered, so `level >= Level.READ` works."""
 
     NONE = 0
-    READ = 1  # list documents, chat with them (every member)
-    WRITE = 2  # also create, rename, delete folders; upload and delete documents (admins)
+    READ = 1  # list documents and, for everyone but company admins, chat with them
+    WRITE = 2  # also rename, delete; upload and delete documents (admins, owner of a private one)
+
+
+class Visibility(StrEnum):
+    """Who may read a folder besides the admins."""
+
+    COMPANY = "company"  # every member
+    RESTRICTED = "restricted"  # only departments and people it was granted to
+    PRIVATE = "private"  # only the member who made it; admins see a count, not the content
 
 
 class Organization(BaseModel):
@@ -112,6 +125,32 @@ class Group(BaseModel):
     agent_config_id: UUID | None = None  # agent chosen for this group
     # Embedding model keys this group is indexed and searched with; None = the company's default
     embedding_models: list[str] | None = None
+    visibility: Visibility = Visibility.COMPANY
+    private_to: UUID | None = None  # the owner, set exactly when visibility is private
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Department(BaseModel):
+    id: UUID
+    org_id: UUID
+    name: str
+    member_ids: list[UUID] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class DuplicateDepartment(Exception):
+    """The company already has a department with this name."""
+
+
+class FolderGrant(BaseModel):
+    """Lets one department or one person read a restricted folder. Grants only add access."""
+
+    id: UUID
+    org_id: UUID
+    group_id: UUID
+    department_id: UUID | None = None
+    user_id: UUID | None = None
+    granted_by: UUID | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -131,7 +170,10 @@ DEFAULT_CHAT_TITLE = "New chat"
 class Chat(BaseModel):
     id: UUID
     owner_id: UUID
-    group_id: UUID
+    group_id: UUID | None  # None: a chat with every folder its owner may read (org_id is set)
+    org_id: UUID | None = None
+    # Folders whose text was shown to the model. The chat is hidden when one is no longer readable.
+    used_group_ids: list[UUID] = Field(default_factory=list)
     title: str = DEFAULT_CHAT_TITLE
     agent_config_id: UUID | None = None  # model last used in this chat
     created_at: datetime = Field(default_factory=utcnow)
@@ -162,6 +204,8 @@ class Document(BaseModel):
     storage_path: str
     status: DocumentStatus = DocumentStatus.UPLOADED
     error: str | None = None
+    # How the document was split and why (rag/autopilot.py). Holds quotes: readers only.
+    index_report: dict[str, Any] | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -257,6 +301,8 @@ class SearchFilters(BaseModel):
     owner_id: UUID
     group_id: UUID | None = None
     document_id: UUID | None = None
+    group_ids: list[UUID] | None = None  # any of these; an empty list matches nothing
+    min_chunk: int | None = None  # chunks numbered from here on (leftovers of a longer split)
 
 
 def document_path(owner_id: UUID, group_id: UUID, document_id: UUID, ext: str) -> str:

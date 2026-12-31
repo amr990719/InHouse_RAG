@@ -31,7 +31,8 @@ def world(ctx, monkeypatch):  # type: ignore[no-untyped-def]  # noqa: F811
                        json={"email": "b@acme.io"}).status_code == 201  # fmt: skip
     assert client.post(f"{API}/orgs/{org}/members", headers=h["a"],
                        json={"email": "m@acme.io"}).status_code == 201  # fmt: skip
-    doc_group = client.post(f"{API}/groups", headers=h["a"], json={"name": "HR"}).json()
+    open_to_all = {"name": "HR", "visibility": "company"}
+    doc_group = client.post(f"{API}/groups", headers=h["a"], json=open_to_all).json()
     return client, c, h, org, doc_group, uid, run_worker
 
 
@@ -53,7 +54,9 @@ def test_documents_and_folders_matrix(world) -> None:  # type: ignore[no-untyped
             == code
         )
         assert client.delete(f"{API}/groups/{gid}", headers=h[who]).status_code == code
-    assert client.post(f"{API}/groups", headers=h["m"], json={"name": "x"}).status_code == 403
+    for wanted in ("company", "restricted"):  # members only make folders of their own
+        body = {"name": "x", "visibility": wanted}
+        assert client.post(f"{API}/groups", headers=h["m"], json=body).status_code == 403
     assert (
         client.post(f"{API}/groups", headers=h["f"], json={"name": "x", "org_id": org}).status_code
         == 404
@@ -65,7 +68,7 @@ def test_documents_and_folders_matrix(world) -> None:  # type: ignore[no-untyped
         assert (
             client.delete(f"{API}/documents/{doc.json()['id']}", headers=h[who]).status_code == code
         )
-    # read: every member sees all folders and documents; the foreign user sees nothing
+    # read: every member sees a folder that is open to the company; the foreign user does not
     for who in ("a", "b", "m"):
         assert client.get(f"{API}/groups/{gid}/documents", headers=h[who]).status_code == 200
         assert gid in [x["id"] for x in client.get(f"{API}/groups", headers=h[who]).json()]
@@ -90,11 +93,9 @@ def test_chats_are_private_but_documents_are_shared(world) -> None:  # type: ign
         f"{API}/chats/{cid}/messages", json={"message": "vacation?"}, headers=h[who]
     )
     assert ask("m", chat["id"]).status_code == 200  # member queries the shared documents
-    admin_chat = client.post(f"{API}/groups/{gid}/chats", json={}, headers=h["b"]).json()
-    assert ask("b", admin_chat["id"]).status_code == 200  # so does an admin
-    assert [c["id"] for c in client.get(f"{API}/groups/{gid}/chats", headers=h["b"]).json()] == [
-        admin_chat["id"]
-    ]
+    r = client.post(f"{API}/groups/{gid}/chats", json={}, headers=h["b"])  # admins do not chat
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "admin_no_chat"
+    assert client.get(f"{API}/groups/{gid}/chats", headers=h["b"]).json() == []
     for who in ("b", "f"):  # not even an admin reads, writes or stops someone else's chat
         assert client.get(f"{API}/chats/{chat['id']}", headers=h[who]).status_code == 404
         assert client.post(f"{API}/chats/{chat['id']}/stop", headers=h[who]).status_code == 404

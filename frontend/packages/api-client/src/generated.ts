@@ -158,6 +158,9 @@ const injectedRtkApi = api.injectEndpoints({
     deleteDocument: build.mutation<DeleteDocumentApiResponse, DeleteDocumentApiArg>({
       query: (queryArg) => ({ url: `/api/v1/documents/${queryArg.documentId}`, method: "DELETE" }),
     }),
+    getIndexReport: build.query<GetIndexReportApiResponse, GetIndexReportApiArg>({
+      query: (queryArg) => ({ url: `/api/v1/documents/${queryArg.documentId}/index-report` }),
+    }),
     listGroups: build.query<ListGroupsApiResponse, ListGroupsApiArg>({
       query: () => ({ url: `/api/v1/groups` }),
     }),
@@ -225,6 +228,21 @@ const injectedRtkApi = api.injectEndpoints({
     listOrgs: build.query<ListOrgsApiResponse, ListOrgsApiArg>({
       query: () => ({ url: `/api/v1/orgs` }),
     }),
+    checkAccess: build.query<CheckAccessApiResponse, CheckAccessApiArg>({
+      query: (queryArg) => ({
+        url: `/api/v1/orgs/${queryArg.orgId}/access-check/${queryArg.userId}`,
+      }),
+    }),
+    listWorkspaceChats: build.query<ListWorkspaceChatsApiResponse, ListWorkspaceChatsApiArg>({
+      query: (queryArg) => ({ url: `/api/v1/orgs/${queryArg.orgId}/chats` }),
+    }),
+    createWorkspaceChat: build.mutation<CreateWorkspaceChatApiResponse, CreateWorkspaceChatApiArg>({
+      query: (queryArg) => ({
+        url: `/api/v1/orgs/${queryArg.orgId}/chats`,
+        method: "POST",
+        body: queryArg.chatCreate,
+      }),
+    }),
     deleteDataSource: build.mutation<DeleteDataSourceApiResponse, DeleteDataSourceApiArg>({
       query: (queryArg) => ({
         url: `/api/v1/orgs/${queryArg.orgId}/data-source`,
@@ -252,6 +270,29 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/api/v1/orgs/${queryArg.orgId}/default-agent`,
         method: "PUT",
         body: queryArg.defaultAgentIn,
+      }),
+    }),
+    listDepartments: build.query<ListDepartmentsApiResponse, ListDepartmentsApiArg>({
+      query: (queryArg) => ({ url: `/api/v1/orgs/${queryArg.orgId}/departments` }),
+    }),
+    createDepartment: build.mutation<CreateDepartmentApiResponse, CreateDepartmentApiArg>({
+      query: (queryArg) => ({
+        url: `/api/v1/orgs/${queryArg.orgId}/departments`,
+        method: "POST",
+        body: queryArg.departmentIn,
+      }),
+    }),
+    deleteDepartment: build.mutation<DeleteDepartmentApiResponse, DeleteDepartmentApiArg>({
+      query: (queryArg) => ({
+        url: `/api/v1/orgs/${queryArg.orgId}/departments/${queryArg.departmentId}`,
+        method: "DELETE",
+      }),
+    }),
+    updateDepartment: build.mutation<UpdateDepartmentApiResponse, UpdateDepartmentApiArg>({
+      query: (queryArg) => ({
+        url: `/api/v1/orgs/${queryArg.orgId}/departments/${queryArg.departmentId}`,
+        method: "PATCH",
+        body: queryArg.departmentUpdate,
       }),
     }),
     putEgressPolicy: build.mutation<PutEgressPolicyApiResponse, PutEgressPolicyApiArg>({
@@ -288,6 +329,16 @@ const injectedRtkApi = api.injectEndpoints({
       query: (queryArg) => ({
         url: `/api/v1/orgs/${queryArg.orgId}/embedding/models/${queryArg.modelId}`,
         method: "DELETE",
+      }),
+    }),
+    listFolderAccess: build.query<ListFolderAccessApiResponse, ListFolderAccessApiArg>({
+      query: (queryArg) => ({ url: `/api/v1/orgs/${queryArg.orgId}/folder-access` }),
+    }),
+    setFolderAccess: build.mutation<SetFolderAccessApiResponse, SetFolderAccessApiArg>({
+      query: (queryArg) => ({
+        url: `/api/v1/orgs/${queryArg.orgId}/folder-access/${queryArg.groupId}`,
+        method: "PUT",
+        body: queryArg.folderAccessIn,
       }),
     }),
     listMembers: build.query<ListMembersApiResponse, ListMembersApiArg>({
@@ -467,6 +518,10 @@ export type DeleteDocumentApiResponse = unknown;
 export type DeleteDocumentApiArg = {
   documentId: string;
 };
+export type GetIndexReportApiResponse = /** status 200 Successful Response */ IndexReportOut;
+export type GetIndexReportApiArg = {
+  documentId: string;
+};
 export type ListGroupsApiResponse = /** status 200 Successful Response */ GroupOut[];
 export type ListGroupsApiArg = void;
 export type CreateGroupApiResponse = /** status 201 Successful Response */ GroupOut;
@@ -535,6 +590,20 @@ export type MeApiResponse = /** status 200 Successful Response */ MeOut;
 export type MeApiArg = void;
 export type ListOrgsApiResponse = /** status 200 Successful Response */ OrgOut[];
 export type ListOrgsApiArg = void;
+export type CheckAccessApiResponse = /** status 200 Successful Response */ CheckOut;
+export type CheckAccessApiArg = {
+  orgId: string;
+  userId: string;
+};
+export type ListWorkspaceChatsApiResponse = /** status 200 Successful Response */ ChatOut[];
+export type ListWorkspaceChatsApiArg = {
+  orgId: string;
+};
+export type CreateWorkspaceChatApiResponse = /** status 201 Successful Response */ ChatOut;
+export type CreateWorkspaceChatApiArg = {
+  orgId: string;
+  chatCreate: ChatCreate;
+};
 export type DeleteDataSourceApiResponse = unknown;
 export type DeleteDataSourceApiArg = {
   orgId: string;
@@ -556,6 +625,26 @@ export type PutDefaultAgentApiResponse = /** status 200 Successful Response */ T
 export type PutDefaultAgentApiArg = {
   orgId: string;
   defaultAgentIn: DefaultAgentIn;
+};
+export type ListDepartmentsApiResponse = /** status 200 Successful Response */ DepartmentOut[];
+export type ListDepartmentsApiArg = {
+  orgId: string;
+};
+export type CreateDepartmentApiResponse = /** status 201 Successful Response */ DepartmentOut;
+export type CreateDepartmentApiArg = {
+  orgId: string;
+  departmentIn: DepartmentIn;
+};
+export type DeleteDepartmentApiResponse = unknown;
+export type DeleteDepartmentApiArg = {
+  orgId: string;
+  departmentId: string;
+};
+export type UpdateDepartmentApiResponse = /** status 200 Successful Response */ DepartmentOut;
+export type UpdateDepartmentApiArg = {
+  orgId: string;
+  departmentId: string;
+  departmentUpdate: DepartmentUpdate;
 };
 export type PutEgressPolicyApiResponse = /** status 200 Successful Response */ TenantSettingsOut;
 export type PutEgressPolicyApiArg = {
@@ -585,6 +674,16 @@ export type DeleteModelApiResponse = unknown;
 export type DeleteModelApiArg = {
   orgId: string;
   modelId: string;
+};
+export type ListFolderAccessApiResponse = /** status 200 Successful Response */ FoldersAccessOut;
+export type ListFolderAccessApiArg = {
+  orgId: string;
+};
+export type SetFolderAccessApiResponse = /** status 200 Successful Response */ FolderAccessOut;
+export type SetFolderAccessApiArg = {
+  orgId: string;
+  groupId: string;
+  folderAccessIn: FolderAccessIn;
 };
 export type ListMembersApiResponse = /** status 200 Successful Response */ MemberOut[];
 export type ListMembersApiArg = {
@@ -806,7 +905,7 @@ export type MessageOut = {
 export type ChatDetail = {
   agent_id: string | null;
   created_at: string;
-  group_id: string;
+  group_id: string | null;
   id: string;
   messages: MessageOut[];
   title: string;
@@ -815,7 +914,7 @@ export type ChatDetail = {
 export type ChatOut = {
   agent_id: string | null;
   created_at: string;
-  group_id: string;
+  group_id: string | null;
   id: string;
   title: string;
   updated_at: string;
@@ -828,6 +927,59 @@ export type MessageIn = {
   agent_id?: string | null;
   message: string;
 };
+export type GradesOut = {
+  complete: number;
+  correct: number;
+  grounded: number;
+  questions: number;
+};
+export type ExampleOut = {
+  answer: string;
+  before: boolean;
+  now: boolean;
+  question: string;
+};
+export type FoundOut = {
+  before: number;
+  now: number;
+  of: number;
+};
+export type RecipeOut = {
+  context: boolean;
+  kind: string;
+  label: string;
+  overlap: number;
+  size: number;
+};
+export type TrialOut = {
+  buried: number;
+  chosen: boolean;
+  cut: number;
+  found: number;
+  label: string;
+  pieces: number;
+  why: string;
+};
+export type IndexReportOut = {
+  answers: {
+    [key: string]: GradesOut;
+  } | null;
+  document_id: string;
+  examples: ExampleOut[];
+  found: FoundOut | null;
+  model: string | null;
+  note: string | null;
+  pieces: number;
+  reason: string;
+  recipe: RecipeOut;
+  rows_cut: number;
+  seconds: number | null;
+  status: "improved" | "kept" | "rule";
+  testing: boolean;
+  text_kept: number;
+  trials: TrialOut[];
+};
+export type Visibility = "company" | "restricted" | "private";
 export type GroupOut = {
   created_at: string;
   description: string;
@@ -835,12 +987,14 @@ export type GroupOut = {
   my_access: "read" | "write";
   name: string;
   org_id: string;
+  visibility: Visibility;
 };
 export type GroupCreate = {
   description?: string;
   embedding_models?: string[] | null;
   name: string;
   org_id?: string | null;
+  visibility?: Visibility | null;
 };
 export type GroupUpdate = {
   description?: string | null;
@@ -848,6 +1002,13 @@ export type GroupUpdate = {
 };
 export type ChatCreate = {
   agent_id?: string | null;
+};
+export type SplitOut = {
+  label: string;
+  pieces: number;
+  status: "improved" | "kept" | "rule";
+  step: string | null;
+  testing: boolean;
 };
 export type DocumentStatus =
   "uploaded" | "processing" | "indexed" | "failed" | "deleting" | "deleted";
@@ -859,6 +1020,7 @@ export type DocumentOut = {
   group_id: string;
   id: string;
   size_bytes: number;
+  split: SplitOut | null;
   status: DocumentStatus;
 };
 export type BodyUploadDocument = {
@@ -887,6 +1049,7 @@ export type GroupModelIn = {
   key: string;
 };
 export type MeOut = {
+  can_chat: boolean;
   can_write: boolean;
   default_org_id: string;
   email: string;
@@ -904,6 +1067,21 @@ export type OrgOut = {
   read_only: boolean;
   role: Role;
   subscription_status: string;
+};
+export type ReasonOut = {
+  department_id: string | null;
+  kind: string;
+};
+export type CheckedFolderOut = {
+  group_id: string;
+  level: "none" | "read" | "write";
+  name: string;
+  reasons: ReasonOut[];
+};
+export type CheckOut = {
+  can_chat: boolean;
+  folders: CheckedFolderOut[];
+  role: Role;
 };
 export type DataSourceOut = {
   collection: string;
@@ -927,6 +1105,18 @@ export type TenantSettingsOut = {
 };
 export type DefaultAgentIn = {
   agent_id: string | null;
+};
+export type DepartmentOut = {
+  id: string;
+  member_ids: string[];
+  name: string;
+};
+export type DepartmentIn = {
+  name: string;
+};
+export type DepartmentUpdate = {
+  member_ids?: string[] | null;
+  name?: string | null;
 };
 export type EgressPolicyIn = {
   policy: "platform_only" | "any";
@@ -959,6 +1149,28 @@ export type ModelIn = {
   consent?: boolean;
   model: string;
   provider: "openai" | "google" | "custom" | "fake";
+};
+export type FolderAccessOut = {
+  department_ids: string[];
+  documents: number;
+  group_id: string;
+  name: string;
+  user_ids: string[];
+  visibility: "company" | "restricted";
+};
+export type PrivateTotalsOut = {
+  documents: number;
+  folders: number;
+  size_bytes: number;
+};
+export type FoldersAccessOut = {
+  folders: FolderAccessOut[];
+  private: PrivateTotalsOut;
+};
+export type FolderAccessIn = {
+  department_ids?: string[];
+  user_ids?: string[];
+  visibility: "company" | "restricted";
 };
 export type MemberOut = {
   email: string;
@@ -1062,6 +1274,7 @@ export const {
   useSendMessageMutation,
   useStopAnswerMutation,
   useDeleteDocumentMutation,
+  useGetIndexReportQuery,
   useListGroupsQuery,
   useCreateGroupMutation,
   useDeleteGroupMutation,
@@ -1078,17 +1291,26 @@ export const {
   useLivezQuery,
   useMeQuery,
   useListOrgsQuery,
+  useCheckAccessQuery,
+  useListWorkspaceChatsQuery,
+  useCreateWorkspaceChatMutation,
   useDeleteDataSourceMutation,
   useGetDataSourceQuery,
   usePutDataSourceMutation,
   useTestDataSourceMutation,
   usePutDefaultAgentMutation,
+  useListDepartmentsQuery,
+  useCreateDepartmentMutation,
+  useDeleteDepartmentMutation,
+  useUpdateDepartmentMutation,
   usePutEgressPolicyMutation,
   useGetEmbeddingQuery,
   usePutEmbeddingMutation,
   useDeleteCollectionMutation,
   useAddModelMutation,
   useDeleteModelMutation,
+  useListFolderAccessQuery,
+  useSetFolderAccessMutation,
   useListMembersQuery,
   useAddMemberMutation,
   useRemoveMemberMutation,

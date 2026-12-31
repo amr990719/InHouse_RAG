@@ -27,7 +27,7 @@ export default function AgentsPage() {
                 Search models turn your documents into vectors so chat can find the right passages.
                 Chat models above only write the answer. Some providers (OpenAI, Google) offer both
                 with one key; Claude and Grok have no search model, so chat with them still searches
-                with a search model listed here. Each note group picks its own in the Library.
+                with a search model listed here. Each folder picks its own in the Library.
               </p>
             </div>
             <SearchModelsSection />

@@ -1,7 +1,8 @@
 """In-memory fakes of the repository ports. For unit tests and keyless local runs."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -9,11 +10,14 @@ from app.domain.models import (
     AgentConfig,
     Chat,
     ChatMessage,
+    Department,
     Document,
     DocumentEmbedding,
     DocumentStatus,
+    DuplicateDepartment,
     DuplicateEmbeddingModel,
     EmbeddingModel,
+    FolderGrant,
     Group,
     Membership,
     Organization,
@@ -23,6 +27,7 @@ from app.domain.models import (
     Role,
     UsageRecord,
     User,
+    Visibility,
     utcnow,
 )
 
@@ -43,6 +48,8 @@ class MemoryDB:
     orgs: dict[UUID, Organization] = field(default_factory=dict)
     members: dict[tuple[UUID, UUID], Role] = field(default_factory=dict)  # (org, user) -> role
     doc_embeddings: dict[tuple[UUID, str], DocumentEmbedding] = field(default_factory=dict)
+    departments: dict[UUID, Department] = field(default_factory=dict)
+    grants: dict[UUID, FolderGrant] = field(default_factory=dict)
 
     def add_event(self, type_: OutboxEventType, payload: dict[str, Any]) -> None:
         event = OutboxEvent(id=uuid4(), type=type_, payload=payload)
@@ -101,6 +108,14 @@ class MemoryOrgRepo:
 
     async def remove_member(self, org_id: UUID, user_id: UUID) -> None:
         self.db.members.pop((org_id, user_id), None)
+        for d in self.db.departments.values():  # like ON DELETE CASCADE in Postgres
+            if d.org_id == org_id and user_id in d.member_ids:
+                d.member_ids.remove(user_id)
+        self.db.grants = {
+            k: g
+            for k, g in self.db.grants.items()
+            if not (g.org_id == org_id and g.user_id == user_id)
+        }
 
 
 class MemoryGroupRepo:
@@ -113,6 +128,9 @@ class MemoryGroupRepo:
         name: str,
         description: str,
         embedding_models: list[str] | None = None,
+        *,
+        visibility: Visibility = Visibility.COMPANY,
+        private_to: UUID | None = None,
     ) -> Group:
         group = Group(
             id=uuid4(),
@@ -120,9 +138,18 @@ class MemoryGroupRepo:
             name=name,
             description=description,
             embedding_models=embedding_models,
+            visibility=visibility,
+            private_to=private_to,
         )
         self.db.groups[group.id] = group
         return group
+
+    async def set_visibility(self, group_id: UUID, visibility: Visibility) -> Group | None:
+        g = self.db.groups.get(group_id)
+        if g is None or g.visibility == Visibility.PRIVATE:
+            return None
+        self.db.groups[group_id] = g = g.model_copy(update={"visibility": visibility})
+        return g
 
     async def set_embedding_models(self, group_id: UUID, keys: list[str]) -> Group | None:
         g = self.db.groups.get(group_id)
@@ -165,8 +192,88 @@ class MemoryGroupRepo:
         for c in [c for c in self.db.chats.values() if c.group_id == group_id]:
             self.db.chats.pop(c.id)
             self.db.messages = [m for m in self.db.messages if m.chat_id != c.id]
+        self.db.grants = {k: g for k, g in self.db.grants.items() if g.group_id != group_id}
         del self.db.groups[group_id]
         return True
+
+
+class MemoryAccessRepo:
+    def __init__(self, db: MemoryDB) -> None:
+        self.db = db
+
+    def _department(self, org_id: UUID, department_id: UUID | None) -> Department | None:
+        d = self.db.departments.get(department_id) if department_id else None
+        return d if d and d.org_id == org_id else None
+
+    def _free(self, org_id: UUID, name: str, but: UUID | None = None) -> None:
+        for d in self.db.departments.values():
+            if d.org_id == org_id and d.id != but and d.name.lower() == name.lower():
+                raise DuplicateDepartment
+
+    async def departments(self, org_id: UUID) -> list[Department]:
+        mine = [d for d in self.db.departments.values() if d.org_id == org_id]
+        return sorted((d.model_copy(deep=True) for d in mine), key=lambda d: d.name.lower())
+
+    async def create_department(self, org_id: UUID, name: str) -> Department:
+        self._free(org_id, name)
+        d = Department(id=uuid4(), org_id=org_id, name=name)
+        self.db.departments[d.id] = d
+        return d.model_copy(deep=True)
+
+    async def rename_department(self, org_id: UUID, department_id: UUID, name: str) -> bool:
+        d = self._department(org_id, department_id)
+        if d is None:
+            return False
+        self._free(org_id, name, department_id)
+        d.name = name
+        return True
+
+    async def delete_department(self, org_id: UUID, department_id: UUID) -> bool:
+        if self._department(org_id, department_id) is None:
+            return False
+        del self.db.departments[department_id]
+        self.db.grants = {
+            k: g for k, g in self.db.grants.items() if g.department_id != department_id
+        }
+        return True
+
+    async def set_department_member(
+        self, org_id: UUID, department_id: UUID, user_id: UUID, member: bool
+    ) -> None:
+        d = self._department(org_id, department_id)
+        if d is None or (member and (org_id, user_id) not in self.db.members):
+            raise ValueError("unknown department or member")
+        if member and user_id not in d.member_ids:
+            d.member_ids.append(user_id)
+        elif not member and user_id in d.member_ids:
+            d.member_ids.remove(user_id)
+
+    async def departments_of(self, org_id: UUID, user_id: UUID) -> set[UUID]:
+        return {
+            d.id
+            for d in self.db.departments.values()
+            if d.org_id == org_id and user_id in d.member_ids
+        }
+
+    async def grants(self, org_id: UUID) -> list[FolderGrant]:
+        return [g for g in self.db.grants.values() if g.org_id == org_id]
+
+    async def add_grant(self, grant: FolderGrant) -> None:
+        group = self.db.groups.get(grant.group_id)
+        if group is None or group.owner_id != grant.org_id:
+            raise ValueError("folder belongs to another organization")
+        if grant.user_id and (grant.org_id, grant.user_id) not in self.db.members:
+            raise ValueError("not a member of the organization")
+        if grant.department_id and not self._department(grant.org_id, grant.department_id):
+            raise ValueError("unknown department")
+        same = (grant.group_id, grant.department_id, grant.user_id)
+        if all((g.group_id, g.department_id, g.user_id) != same for g in self.db.grants.values()):
+            self.db.grants[grant.id] = grant
+
+    async def remove_grant(self, org_id: UUID, grant_id: UUID) -> None:
+        g = self.db.grants.get(grant_id)
+        if g and g.org_id == org_id:
+            del self.db.grants[grant_id]
 
 
 class MemoryDocumentRepo:
@@ -186,6 +293,9 @@ class MemoryDocumentRepo:
 
     async def list_by_group(self, group_id: UUID) -> list[Document]:
         return [d for d in self.db.documents.values() if d.group_id == group_id]
+
+    async def list_by_groups(self, group_ids: list[UUID]) -> list[Document]:
+        return [d for d in self.db.documents.values() if d.group_id in group_ids]
 
     async def mark_deleting_with_event(self, document_id: UUID) -> bool:
         d = self.db.documents.get(document_id)
@@ -230,6 +340,10 @@ class MemoryDocumentRepo:
     ) -> None:
         d = self.db.documents[document_id]
         self.db.documents[document_id] = d.model_copy(update={"status": status, "error": error})
+
+    async def set_index_report(self, document_id: UUID, report: dict[str, Any]) -> None:
+        if d := self.db.documents.get(document_id):
+            self.db.documents[document_id] = d.model_copy(update={"index_report": report})
 
     async def purge(self, document_id: UUID) -> None:
         self.db.documents.pop(document_id, None)
@@ -304,14 +418,17 @@ class MemoryOutboxRepo:
     def __init__(self, db: MemoryDB) -> None:
         self.db = db
 
-    async def claim(self, limit: int) -> list[OutboxEvent]:
+    async def claim(self, limit: int, types: Sequence[OutboxEventType]) -> list[OutboxEvent]:
         now = utcnow()
         due = [
-            e for e in self.db.outbox.values() if e.processed_at is None and e.available_at <= now
+            e
+            for e in self.db.outbox.values()
+            if e.processed_at is None and e.available_at <= now and e.type in types
         ][:limit]
         claimed = []
         for e in due:
-            e = e.model_copy(update={"attempts": e.attempts + 1})
+            lease = now + timedelta(minutes=5)
+            e = e.model_copy(update={"attempts": e.attempts + 1, "available_at": lease})
             self.db.outbox[e.id] = e
             claimed.append(e)
         return claimed
@@ -338,12 +455,18 @@ class MemoryChatRepo:
         self.db = db
 
     async def create(
-        self, owner_id: UUID, group_id: UUID, title: str, agent_config_id: UUID | None
+        self,
+        owner_id: UUID,
+        group_id: UUID | None,
+        title: str,
+        agent_config_id: UUID | None,
+        org_id: UUID | None = None,
     ) -> Chat:
         chat = Chat(
             id=uuid4(),
             owner_id=owner_id,
             group_id=group_id,
+            org_id=org_id,
             title=title,
             agent_config_id=agent_config_id,
         )
@@ -359,6 +482,19 @@ class MemoryChatRepo:
             c for c in self.db.chats.values() if c.owner_id == owner_id and c.group_id == group_id
         ]
         return sorted(chats, key=lambda c: c.updated_at, reverse=True)
+
+    async def list_by_org(self, owner_id: UUID, org_id: UUID) -> list[Chat]:
+        chats = [
+            c
+            for c in self.db.chats.values()
+            if c.owner_id == owner_id and c.group_id is None and c.org_id == org_id
+        ]
+        return sorted(chats, key=lambda c: c.updated_at, reverse=True)
+
+    async def add_used_groups(self, owner_id: UUID, chat_id: UUID, group_ids: list[UUID]) -> None:
+        if c := await self.get(owner_id, chat_id):
+            used = list(dict.fromkeys([*c.used_group_ids, *group_ids]))
+            self.db.chats[chat_id] = c.model_copy(update={"used_group_ids": used})
 
     async def update(
         self, owner_id: UUID, chat_id: UUID, *, title: str | None, agent_config_id: UUID | None

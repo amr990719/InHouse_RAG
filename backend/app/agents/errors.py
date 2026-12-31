@@ -102,9 +102,68 @@ def _error_text(e: BaseException) -> str:
     return " ".join(parts).lower()
 
 
+_AWS_RATE = ("ThrottlingException", "TooManyRequestsException")
+_AWS_QUOTA = ("ServiceQuotaExceededException",)
+_AWS_EXPIRED = ("ExpiredTokenException", "ExpiredToken", "TokenRefreshRequired")
+_AWS_BAD_CREDS = (
+    "UnrecognizedClientException",
+    "InvalidSignatureException",
+    "InvalidClientTokenId",
+    "SignatureDoesNotMatch",
+)
+_AWS_DENIED = ("AccessDeniedException", "AccessDenied")
+_AWS_DOWN = (
+    "ModelTimeoutException",
+    "ServiceUnavailableException",
+    "InternalServerException",
+    "ModelNotReadyException",
+)
+
+
+def _aws_error(e: BaseException) -> AgentError | None:
+    """Amazon Bedrock (botocore). Classified by the error code only, never its message text."""
+    name = type(e).__name__
+    if name in ("NoCredentialsError", "PartialCredentialsError", "UnauthorizedSSOTokenError"):
+        return AgentKeyInvalidError("The server has no valid AWS credentials for Amazon Bedrock.")
+    if name in ("TokenRetrievalError", "SSOTokenLoadError", "LoginRefreshRequired"):
+        return AgentKeyRevokedError("The server's AWS sign-in has expired. Sign in again.")
+    response = getattr(e, "response", None)
+    if not isinstance(response, dict) or "Error" not in response:
+        return None
+    code = str(response.get("Error", {}).get("Code", ""))
+    if code in _AWS_QUOTA:
+        return AgentQuotaError("The Amazon Bedrock quota is used up. Check the service quotas.")
+    if code in _AWS_RATE:
+        return AgentRateLimitError(
+            "Amazon Bedrock is limiting requests right now. Wait a moment and try again."
+        )
+    if code in _AWS_EXPIRED:
+        return AgentKeyRevokedError("The server's AWS sign-in has expired. Sign in again.")
+    if code in _AWS_BAD_CREDS:
+        return AgentKeyInvalidError("The server's AWS credentials are not valid.")
+    if code in _AWS_DENIED:
+        return AgentPermissionError(
+            "Amazon Bedrock refused the server's credentials for this model. Check that the "
+            "Bedrock API key has not expired, the IAM permissions and the region."
+        )
+    text = str(e).lower()  # only to classify, never shown
+    if code == "ResourceNotFoundException" or (
+        code == "ValidationException"
+        and ("model identifier" in text or "on-demand throughput" in text)
+    ):
+        return AgentModelNotFoundError(
+            "Amazon Bedrock does not offer this model ID in the configured region."
+        )
+    if code in _AWS_DOWN:
+        return AgentUnavailableError("Amazon Bedrock could not answer. Try again in a moment.")
+    return AgentUnavailableError("Amazon Bedrock returned an error. Try again in a moment.")
+
+
 def map_provider_error(e: BaseException) -> AgentError:
     if isinstance(e, AgentError):
         return e
+    if (aws := _aws_error(e)) is not None:
+        return aws
     status = getattr(e, "status_code", None) or getattr(
         getattr(e, "response", None), "status_code", None
     )

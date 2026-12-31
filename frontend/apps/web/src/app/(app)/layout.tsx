@@ -13,7 +13,7 @@ import { bannerKind, useRole } from "@/lib/tenant";
 
 const NAV = [
   { href: "/library", label: "Library", icon: "folder_open" },
-  { href: "/chat", label: "Chat", icon: "chat" },
+  { href: "/chat", label: "Chat", icon: "chat", chat: true },
   { href: "/agents", label: "Agents", icon: "smart_toy", admin: true },
   { href: "/settings", label: "Settings", icon: "settings", admin: true },
   { href: "/admin", label: "Admin", icon: "shield_person", operator: true },
@@ -27,8 +27,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { org } = useWorkspace();
   const { isAdmin, isOperator } = useRole();
   const kind = bannerKind(org);
-  // Members only chat and read; admins see everything.
-  const nav = NAV.filter((i) => (i.operator ? isOperator : !i.admin || isAdmin || !org));
+  // Members chat and read; a company's admins set things up and do not chat.
+  const nav = NAV.filter((i) =>
+    i.operator ? isOperator : i.chat ? !!me?.can_chat : !i.admin || isAdmin || !org,
+  );
 
   // The proxy clears dead sessions; a 401 here means we are signed out.
   useEffect(() => {

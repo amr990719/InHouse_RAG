@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+import httpx
 import pytest
 from langchain_core.language_models import FakeListChatModel
 
@@ -7,6 +8,7 @@ from app.adapters.memory.file_storage import MemoryFileStorage
 from app.adapters.memory.vector_store import MemoryVectorStore
 from app.domain.models import ChunkRecord, Document, ScoredChunk, SearchFilters
 from app.rag import ingest as ingest_mod
+from app.rag.blocks import Block, Parsed
 from app.rag.ingest import ingest_document
 from app.rag.parse import Page, strip_size_tags
 from app.rag.structure import PageRole, analyze_pages, parse_roles, structure_metadata
@@ -76,7 +78,9 @@ def test_size_tags_are_removed_from_stored_text() -> None:
 async def test_indexing_stores_the_structure_with_every_chunk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(ingest_mod, "extract_pages", lambda data, name: PAGES)
+    parsed = Parsed("cook", ".pdf", [Block("text", strip_size_tags(p.text), p.number)
+                                     for p in PAGES], PAGES)  # fmt: skip
+    monkeypatch.setattr(ingest_mod, "read_document", lambda data, name: parsed)
     files, vectors = MemoryFileStorage(), MemoryVectorStore()
     await vectors.ensure_collection("c", 8)
     from langchain_core.embeddings import DeterministicFakeEmbedding
@@ -137,3 +141,17 @@ def test_excerpts_are_grouped_under_numbered_section_headers_and_the_outline_lis
         {"question": "second section?", "hits": hits, "outline": _outline(hits)}, False
     )  # type: ignore[arg-type]
     assert "numbered list" in system.content and human.content.startswith("Sections, in order:")
+
+
+async def test_an_unreachable_model_server_is_asked_once_not_once_per_group() -> None:
+    calls = 0
+
+    class Down(FakeListChatModel):
+        async def ainvoke(self, *a: object, **k: object) -> object:  # type: ignore[override]
+            nonlocal calls
+            calls += 1
+            raise httpx.ConnectError("All connection attempts failed")
+
+    pages = [Page(n, "text") for n in range(1, 40)]
+    assert await analyze_pages(Down(responses=[""]), pages) == {}
+    assert calls == 1

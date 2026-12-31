@@ -52,10 +52,10 @@ async def test_outbox_claim_complete_and_retry() -> None:
     db = mem.MemoryDB()
     db.add_event(OutboxEventType.DOCUMENT_UPLOADED, {})
     outbox = mem.MemoryOutboxRepo(db)
-    (event,) = await outbox.claim(10)
+    (event,) = await outbox.claim(10, list(OutboxEventType))
     assert event.attempts == 1
     await outbox.complete(event.id)
-    assert await outbox.claim(10) == []
+    assert await outbox.claim(10, list(OutboxEventType)) == []
 
 
 async def test_auth_roundtrip() -> None:

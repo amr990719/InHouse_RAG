@@ -5,6 +5,7 @@ from app.domain.models import AgentKind
 
 def test_extra_local_models_are_offered_but_not_default() -> None:
     s = Settings(
+        _env_file=None,  # no managed model from the developer's .env: local stays the default
         platform_local_model="qwen3.8:27b-q8_0",
         platform_local_extra_models=" llama3.1:8b, qwen3.8:27b-q8_0,,llama3.1:8b ",
     )

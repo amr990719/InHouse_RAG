@@ -51,7 +51,7 @@ def test_me_and_org_list_fields(ctx) -> None:  # type: ignore[no-untyped-def]
     g = client.post(f"{API}/groups", headers=h, json={"name": "g"})
     assert g.status_code == 201 and g.json()["org_id"] == str(org)  # no org_id: the workspace
     g = client.post(f"{API}/groups", headers=h, json={"name": "g", "org_id": str(uid)})
-    assert g.status_code == 201  # an explicit membership still works
+    assert g.status_code == 404  # the hidden personal workspace is not a way around the company
 
 
 def test_org_plan_has_used_and_limits(ctx) -> None:  # type: ignore[no-untyped-def]

@@ -5,6 +5,7 @@ import {
   errorMessage,
   useCreateGroupMutation,
   useGetEmbeddingQuery,
+  useMeQuery,
   useWorkspace,
   type GroupOut,
 } from "@inhouse/api-client";
@@ -24,7 +25,11 @@ export function GroupList({
   const [error, setError] = useState<string | null>(null);
   const limit = useLimitHandler();
   const { org } = useWorkspace();
+  const { data: me } = useMeQuery();
   const admin = org?.role === "admin";
+  const companyAdmin = admin && me?.can_chat === false;
+  // A member's folder is always their own: nobody else sees it, not even the admins.
+  const member = org?.role === "member";
   const { data: emb } = useGetEmbeddingQuery({ orgId: org?.id ?? "" }, { skip: !admin });
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -39,7 +44,10 @@ export function GroupList({
       return;
     }
     setError(null);
-    const r = await create({ groupCreate: { name, embedding_models: emb ? models : null } });
+    const visibility = companyAdmin ? (f.get("open") ? "company" : "restricted") : null;
+    const r = await create({
+      groupCreate: { name, visibility, embedding_models: emb ? models : null },
+    });
     if ("error" in r) {
       if (!limit(r.error)) setError(errorMessage(r.error));
       return;
@@ -50,7 +58,7 @@ export function GroupList({
 
   return (
     <div className="space-y-3">
-      {org?.can_write && (
+      {org && !org.read_only && (admin || member) && (
         <form
           method="post"
           onSubmit={submit}
@@ -59,10 +67,26 @@ export function GroupList({
           <TextField
             id="group-name"
             name="name"
-            label="New note group"
-            placeholder="e.g. Biology 101"
+            label={member ? "New private folder" : "New folder"}
+            placeholder={companyAdmin ? "e.g. Finance reports" : "e.g. My notes"}
             required
           />
+          {member && (
+            <p className="text-xs text-on-surface-variant">
+              For your own documents. Nobody else can see them, not even your admins.
+            </p>
+          )}
+          {companyAdmin && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="open" className="mt-1" />
+              <span>
+                Everyone in the company can read it
+                <span className="block text-xs text-on-surface-variant">
+                  Otherwise only admins see it until you give access under Settings &gt; Access.
+                </span>
+              </span>
+            </label>
+          )}
           {emb && (
             <fieldset className="space-y-1 text-sm">
               <legend className="mb-1 font-bold">Search models</legend>
@@ -82,18 +106,18 @@ export function GroupList({
           )}
           {error && <Notice tone="error">{error}</Notice>}
           <Button type="submit" icon="add" loading={isLoading} className="w-full">
-            Create group
+            Create folder
           </Button>
         </form>
       )}
       {groups.length > 0 && (
         <p className="pt-2 text-[11px] font-semibold tracking-[0.2em] text-on-surface-variant uppercase">
-          Note groups · {groups.length}
+          Folders · {groups.length}
         </p>
       )}
       {groups.length === 0 && (
         <p className="border border-dashed border-outline-variant p-4 text-sm text-on-surface-variant">
-          No groups yet. Name one above to get started.
+          No folders yet. Name one above to get started.
         </p>
       )}
       {groups.map((g) => (
@@ -109,12 +133,23 @@ export function GroupList({
           }`}
         >
           <IconTile
-            icon={g.id === selectedId ? "folder_open" : "folder"}
+            icon={
+              g.visibility === "private"
+                ? "folder_supervised"
+                : g.id === selectedId
+                  ? "folder_open"
+                  : "folder"
+            }
             size="sm"
             tone={g.id === selectedId ? "solid" : "soft"}
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate font-bold text-primary">{g.name}</span>
+            {(g.visibility === "private" || (companyAdmin && g.visibility === "restricted")) && (
+              <span className="block text-xs text-on-surface-variant">
+                {g.visibility === "private" ? "Only you" : "Restricted"}
+              </span>
+            )}
           </span>
           <span
             aria-hidden
